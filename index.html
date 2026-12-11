@@ -92,7 +92,39 @@ a{color:var(--link)}
 .store span{text-align:start}
 .store small{display:block;font-size:.7rem;letter-spacing:.04em;text-transform:uppercase;opacity:.75}
 .store b{font:600 1.2rem var(--body)}
-@media (prefers-color-scheme:dark){.store{background:#23224e}}
+/* store buttons: alive under the pointer and the finger */
+@property --ring{syntax:'<angle>';inherits:false;initial-value:0deg}
+.store{--sb:#0f0e2e;--mx:50%;--my:50%;position:relative;overflow:hidden;isolation:isolate;background:radial-gradient(160px circle at var(--mx) var(--my),rgba(255,255,255,.16),transparent 60%) no-repeat,var(--sb);background-size:0 0,auto;transition:transform .45s var(--spring),box-shadow .45s var(--ease),background-size 0s .45s;-webkit-tap-highlight-color:transparent}
+@media (prefers-color-scheme:dark){.store{--sb:#23224e}}
+.store>svg,.store>span{position:relative;z-index:2}
+.store small{transition:opacity .3s,letter-spacing .45s var(--ease)}
+/* a ring of the logo's colours turns around the edge */
+.store::before{content:"";position:absolute;inset:0;z-index:3;border-radius:inherit;padding:2px;background:conic-gradient(from var(--ring),#7c5cff,#ec4899,#ffb020,#34d399,#38bdf8,#7c5cff);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:0;transition:opacity .35s;animation:ring 2.6s linear infinite paused;pointer-events:none}
+@keyframes ring{to{--ring:360deg}}
+/* a sheen of light passes across */
+.store::after{content:"";position:absolute;inset:-2px;z-index:1;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.26) 48%,rgba(255,255,255,.06) 56%,transparent 70%);transform:translateX(-130%);pointer-events:none}
+@media (hover:hover){
+  .store:hover{transform:translateY(-4px);box-shadow:0 18px 40px -10px rgba(124,92,255,.6),0 6px 16px -6px rgba(236,72,153,.45);background-size:100% 100%,auto;transition:transform .45s var(--spring),box-shadow .45s var(--ease)}
+  .store:hover::before{opacity:1;animation-play-state:running}
+  .store:hover::after{transform:translateX(130%);transition:transform .9s var(--ease)}
+  .store:hover small{opacity:1;letter-spacing:.09em}
+  .store[data-store=play]:hover svg{animation:go .7s var(--spring)}
+  .store[data-store=apple]:hover svg{animation:bob .8s var(--spring)}
+}
+@keyframes go{0%{transform:none}35%{transform:translateX(5px) scale(1.15)}60%{transform:translateX(-2px) scale(.95)}100%{transform:none}}
+@keyframes bob{0%{transform:none}30%{transform:translateY(-4px) rotate(-12deg) scale(1.12)}60%{transform:translateY(1px) rotate(6deg)}100%{transform:none}}
+/* pressed: it gives way, then springs back */
+.store:active{transform:translateY(0) scale(.95);box-shadow:0 4px 12px -6px rgba(124,92,255,.6);transition:transform .12s ease-out,box-shadow .12s}
+.store:active::before{opacity:1;animation-play-state:running}
+.store:focus-visible{outline:3px solid var(--p);outline-offset:3px}
+/* the ripple from where it was pressed */
+.store .rip{position:absolute;z-index:1;left:var(--rx);top:var(--ry);width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.55),rgba(255,255,255,0) 70%);pointer-events:none;animation:rip .65s var(--ease) forwards}
+@keyframes rip{to{transform:scale(28);opacity:0}}
+@media (prefers-reduced-motion:reduce){
+  .store,.store:hover,.store:active{transform:none;transition:box-shadow .2s}
+  .store::before,.store::after,.store svg,.store .rip{animation:none!important}
+  .store:hover::after{transform:translateX(-130%)}
+}
 
 /* hero */
 .hero{position:relative;padding:44px 0 90px;overflow:hidden;isolation:isolate}
@@ -564,11 +596,11 @@ details .ans{overflow:hidden}
       <h1 class="reveal" style="--d:.1s"><span data-split data-i18n="hero.h1a">Your whole day,</span> <span class="grad" data-i18n="hero.h1b">in one calm app.</span></h1>
       <p class="lead reveal" style="--d:.5s" data-i18n="hero.lead">Habits, money, tasks, a journal, prayer times and more. Private by design, in English and Arabic.</p>
       <div class="cta reveal" style="--d:.62s">
-        <a class="store" href="https://play.google.com/store/apps/details?id=online.dayhive.app" target="_blank" rel="noopener" aria-label="Get it on Google Play">
+        <a class="store" data-store="play" href="https://play.google.com/store/apps/details?id=online.dayhive.app" target="_blank" rel="noopener" aria-label="Get it on Google Play">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.2v17.6c0 .8.9 1.3 1.6.9l14-8.8c.6-.4.6-1.3 0-1.7l-14-8.8C5.9 1.9 5 2.4 5 3.2Z"/></svg>
           <span><small data-i18n="hero.soon">Get it on</small><b>Google Play</b></span>
         </a>
-        <a class="store" href="https://apps.apple.com/app/id6845391788" target="_blank" rel="noopener" aria-label="Download on the App Store">
+        <a class="store" data-store="apple" href="https://apps.apple.com/app/id6845391788" target="_blank" rel="noopener" aria-label="Download on the App Store">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.37 12.6c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.09-2.01-3.76-2.04-1.6-.16-3.12.94-3.93.94-.81 0-2.06-.92-3.39-.89-1.74.03-3.35 1.01-4.25 2.57-1.81 3.14-.46 7.79 1.3 10.34.86 1.25 1.89 2.65 3.23 2.6 1.3-.05 1.79-.84 3.36-.84 1.57 0 2.01.84 3.38.81 1.4-.02 2.28-1.27 3.13-2.52.99-1.45 1.39-2.85 1.42-2.92-.03-.01-2.72-1.04-2.75-4.14ZM13.8 4.96c.71-.86 1.19-2.06 1.06-3.26-1.03.04-2.27.69-3.01 1.55-.66.76-1.24 1.98-1.08 3.15 1.14.09 2.31-.58 3.03-1.44Z"/></svg>
           <span><small data-i18n="hero.apple">Download on the</small><b>App Store</b></span>
         </a>
@@ -772,11 +804,11 @@ details .ans{overflow:hidden}
       <h2 data-i18n="n.h2">Get DayHive</h2>
       <p class="sub" data-i18n="n.sub">On iPhone and Android. Seven days free, then choose a plan.</p>
       <div class="cta">
-        <a class="store" href="https://play.google.com/store/apps/details?id=online.dayhive.app" target="_blank" rel="noopener" aria-label="Get it on Google Play">
+        <a class="store" data-store="play" href="https://play.google.com/store/apps/details?id=online.dayhive.app" target="_blank" rel="noopener" aria-label="Get it on Google Play">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.2v17.6c0 .8.9 1.3 1.6.9l14-8.8c.6-.4.6-1.3 0-1.7l-14-8.8C5.9 1.9 5 2.4 5 3.2Z"/></svg>
           <span><small data-i18n="hero.soon">Get it on</small><b>Google Play</b></span>
         </a>
-        <a class="store" href="https://apps.apple.com/app/id6845391788" target="_blank" rel="noopener" aria-label="Download on the App Store">
+        <a class="store" data-store="apple" href="https://apps.apple.com/app/id6845391788" target="_blank" rel="noopener" aria-label="Download on the App Store">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.37 12.6c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.09-2.01-3.76-2.04-1.6-.16-3.12.94-3.93.94-.81 0-2.06-.92-3.39-.89-1.74.03-3.35 1.01-4.25 2.57-1.81 3.14-.46 7.79 1.3 10.34.86 1.25 1.89 2.65 3.23 2.6 1.3-.05 1.79-.84 3.36-.84 1.57 0 2.01.84 3.38.81 1.4-.02 2.28-1.27 3.13-2.52.99-1.45 1.39-2.85 1.42-2.92-.03-.01-2.72-1.04-2.75-4.14ZM13.8 4.96c.71-.86 1.19-2.06 1.06-3.26-1.03.04-2.27.69-3.01 1.55-.66.76-1.24 1.98-1.08 3.15 1.14.09 2.31-.58 3.03-1.44Z"/></svg>
           <span><small data-i18n="hero.apple">Download on the</small><b>App Store</b></span>
         </a>
@@ -792,11 +824,11 @@ details .ans{overflow:hidden}
       <div class="fbrand">
         <a class="brand" href="#top"><img src="/img/dayhive-logo.png" width="36" height="36" alt=""><span>DayHive</span></a>
         <p data-i18n="ft.tag">Your whole day in one calm app.</p>
-        <a class="store" href="https://play.google.com/store/apps/details?id=online.dayhive.app" target="_blank" rel="noopener" aria-label="Get it on Google Play">
+        <a class="store" data-store="play" href="https://play.google.com/store/apps/details?id=online.dayhive.app" target="_blank" rel="noopener" aria-label="Get it on Google Play">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.2v17.6c0 .8.9 1.3 1.6.9l14-8.8c.6-.4.6-1.3 0-1.7l-14-8.8C5.9 1.9 5 2.4 5 3.2Z"/></svg>
           <span><small data-i18n="hero.soon">Get it on</small><b>Google Play</b></span>
         </a>
-        <a class="store" href="https://apps.apple.com/app/id6845391788" target="_blank" rel="noopener" aria-label="Download on the App Store">
+        <a class="store" data-store="apple" href="https://apps.apple.com/app/id6845391788" target="_blank" rel="noopener" aria-label="Download on the App Store">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.37 12.6c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.09-2.01-3.76-2.04-1.6-.16-3.12.94-3.93.94-.81 0-2.06-.92-3.39-.89-1.74.03-3.35 1.01-4.25 2.57-1.81 3.14-.46 7.79 1.3 10.34.86 1.25 1.89 2.65 3.23 2.6 1.3-.05 1.79-.84 3.36-.84 1.57 0 2.01.84 3.38.81 1.4-.02 2.28-1.27 3.13-2.52.99-1.45 1.39-2.85 1.42-2.92-.03-.01-2.72-1.04-2.75-4.14ZM13.8 4.96c.71-.86 1.19-2.06 1.06-3.26-1.03.04-2.27.69-3.01 1.55-.66.76-1.24 1.98-1.08 3.15 1.14.09 2.31-.58 3.03-1.44Z"/></svg>
           <span><small data-i18n="hero.apple">Download on the</small><b>App Store</b></span>
         </a>
@@ -1013,6 +1045,24 @@ details .ans{overflow:hidden}
     var open = menu.classList.toggle('open'); burger.setAttribute('aria-expanded', open ? 'true' : 'false');
   });
   menu.addEventListener('click', function (e) { if (e.target.tagName === 'A') { menu.classList.remove('open'); burger.setAttribute('aria-expanded', 'false'); } });
+
+  /* ---------- store buttons: light under the pointer, a ripple on press ---------- */
+  $$('.store').forEach(function (b) {
+    b.addEventListener('pointermove', function (e) {
+      var r = b.getBoundingClientRect();
+      b.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+      b.style.setProperty('--my', (e.clientY - r.top) + 'px');
+    });
+    if (reduce) return;
+    b.addEventListener('pointerdown', function (e) {
+      var r = b.getBoundingClientRect(), wave = document.createElement('i');
+      wave.className = 'rip';
+      wave.style.setProperty('--rx', (e.clientX - r.left) + 'px');
+      wave.style.setProperty('--ry', (e.clientY - r.top) + 'px');
+      b.appendChild(wave);
+      wave.addEventListener('animationend', function () { b.removeChild(wave); });
+    });
+  });
 
   /* ---------- phone tilt that follows the pointer ---------- */
   var stage = $('#stage'), phone = $('#phone');
