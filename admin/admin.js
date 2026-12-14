@@ -168,7 +168,7 @@ let chosen = {};
 const ending = (p, none) => { const d = left(p); return d === null || d <= 0 ? none : d; };
 const byName = (a, b) => title(a).localeCompare(title(b));
 const SORTS = {
-  paying: ['Paying first', (a, b) => pays(b) - pays(a) || gifted(b) - gifted(a) || stamp(b.joined) - stamp(a.joined)],
+  paying: ['Paying first', (a, b) => pays(b) - pays(a) || stamp(b.joined) - stamp(a.joined)],
   joined: ['Newest first', (a, b) => stamp(b.joined) - stamp(a.joined)],
   oldest: ['Oldest first', (a, b) => stamp(a.joined) - stamp(b.joined)],
   seen: ['Most recently active', (a, b) => active(b) - active(a)],
