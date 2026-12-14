@@ -520,6 +520,9 @@ const SOCIAL = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook
 function drawStats(box) {
   const r = world.report, platforms = Object.entries(SOCIAL).filter(([k]) => r?.platforms?.[k]).map(([k, name]) => [name, r.platforms[k]]);
   const play = r?.play?.daily ?? [], apple = r?.apple?.daily ?? [], checked = people.some((p) => p.paid !== undefined) || $('paynote').textContent;
+  // Every table goes from the highest number to the lowest.
+  const high = (i) => (a, b) => (b[i] || 0) - (a[i] || 0);
+  platforms.sort((a, b) => (b[1].viewsTotal || 0) - (a[1].viewsTotal || 0));
   const fig = (value, label) => el('div', { class: 'fig' }, el('b', {}, value), label);
   const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map((back) => {
@@ -536,15 +539,15 @@ function drawStats(box) {
     el('div', { class: 'figs' }, fig(n(people.length), 'Users'), fig(n(people.filter((p) => since(active(p), 7)).length), 'Active this week'),
       fig(checked ? n(people.filter(pays).length) : '…', 'Paying'), fig(r ? n(sum(platforms, (p) => p[1].viewsTotal)) : '–', 'Video views'), fig(r ? n(sum(play, (d) => d.n) + sum(apple, (d) => d.n)) : '–', 'App downloads')),
     el('div', { class: 'grid' },
-      panel('New users each week', 'Each bar is a week, starting on Monday', ...bars(weeks)),
-      views.length ? panel('New video views each day', 'All platforms together', ...bars(views, 3)) : null,
       platforms.length ? panel('Social media', '', table(['', 'Followers', 'Videos', 'Views'], platforms.map(([name, p]) => [name, n(p.followers), n(p.posts), n(p.viewsTotal)]))) : null,
       r ? panel('App stores', [['Google Play', play], ['App Store', apple]].filter(([, d]) => d.length).map(([name, d]) => `${name} counted from ${shortDay(d[0].d)}`).join(', '), table(['', 'Downloads', 'Rating', 'Data until'], [
-        ['Google Play', n(sum(play, (d) => d.n)), r.play?.rating ? String(r.play.rating) : 'None yet', r.play?.upTo ? shortDay(r.play.upTo) : '–'],
-        ['App Store', n(sum(apple, (d) => d.n)), r.apple?.rating ? String(r.apple.rating) : 'None yet', r.apple?.upTo ? shortDay(r.apple.upTo) : '–'],
-      ])) : null,
+        ['Google Play', sum(play, (d) => d.n), r.play?.rating ? String(r.play.rating) : 'None yet', r.play?.upTo ? shortDay(r.play.upTo) : '–'],
+        ['App Store', sum(apple, (d) => d.n), r.apple?.rating ? String(r.apple.rating) : 'None yet', r.apple?.upTo ? shortDay(r.apple.upTo) : '–'],
+      ].sort(high(1)).map(([name, count, ...rest]) => [name, n(count), ...rest]))) : null,
       best.length ? panel('Most watched videos', '', table(['', 'Views'], best.map((v) => [`${v.n}. ${v.name}`, n(seen(v))]))) : null,
-      panel('Devices', 'Users who opened DayHive on each', table(['', 'Users'], [['Android', 'android'], ['iPhone', 'ios'], ['Windows', 'windows']].map(([name, id]) => [name, n(people.filter((p) => uses(p, id)).length)])))),
+      panel('Devices', 'Users who opened DayHive on each', table(['', 'Users'], [['Android', 'android'], ['iPhone', 'ios'], ['Windows', 'windows']].map(([name, id]) => [name, people.filter((p) => uses(p, id)).length]).sort(high(1)).map(([name, count]) => [name, n(count)]))),
+      panel('New users each week', 'Each bar is a week, starting on Monday', ...bars(weeks)),
+      views.length ? panel('New video views each day', 'All platforms together', ...bars(views, 3)) : null),
     el('a', { class: 'more', href: 'https://claude.ai/artifact/UPHwJVc2qteChJKhaJMJTq', target: '_blank', rel: 'noopener noreferrer' }, 'Open the detailed statistics page ↗'));
 }
 
