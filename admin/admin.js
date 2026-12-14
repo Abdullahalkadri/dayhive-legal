@@ -105,12 +105,14 @@ const active = (p) => Math.max(stamp(p.lastSeen), stamp(p.lastSignIn));
 const title = (p) => p.name.trim() || p.email.split('@')[0] || 'No name';
 const since = (time, days) => time > Date.now() - days * DAY;
 const uses = (p, name) => p.platforms.some((x) => x.toLowerCase().startsWith(name));
-const pays = (p) => !!p.paid && p.paid.active && !p.paid.test;
+const pays = (p) => !!p.paid && p.paid.active && !p.paid.test && !p.paid.gift;
+const gifted = (p) => !!p.paid?.gift; // premium given from this page
 const STORES = { play_store: 'Google Play', app_store: 'the App Store', mac_app_store: 'the App Store', stripe: 'the web' };
 function status(p) {
   const days = left(p);
   if (blocked(p)) return ['Blocked', 'bad'];
   if (pays(p)) return [`★ ${p.paid.plan}`, 'paid'];
+  if (gifted(p)) return ['★ Premium', 'gift'];
   if (!p.confirmed) return ['Not confirmed', 'warn'];
   if (days === null) return ['No free days', ''];
   if (days <= 0) return ['Free days ended', 'bad'];
@@ -127,6 +129,7 @@ function face(p) {
 const FILTERS = {
   access: ['Access', {
     paying: ['Paying', pays],
+    gift: ['Premium from you', gifted],
     free: ['Free days left', (p) => left(p) > 0],
     ending: ['Ending in 3 days', (p) => left(p) > 0 && left(p) <= 3],
     ended: ['Ended', (p) => left(p) !== null && left(p) <= 0],
@@ -165,7 +168,7 @@ let chosen = {};
 const ending = (p, none) => { const d = left(p); return d === null || d <= 0 ? none : d; };
 const byName = (a, b) => title(a).localeCompare(title(b));
 const SORTS = {
-  paying: ['Paying first', (a, b) => pays(b) - pays(a) || stamp(b.joined) - stamp(a.joined)],
+  paying: ['Paying first', (a, b) => pays(b) - pays(a) || gifted(b) - gifted(a) || stamp(b.joined) - stamp(a.joined)],
   joined: ['Newest first', (a, b) => stamp(b.joined) - stamp(a.joined)],
   oldest: ['Oldest first', (a, b) => stamp(a.joined) - stamp(b.joined)],
   seen: ['Most recently active', (a, b) => active(b) - active(a)],
@@ -322,7 +325,7 @@ function draw() {
   $('list').replaceChildren(...rows.map((p) => {
     const [text, tone] = status(p);
     const box = el('input', { type: 'checkbox', checked: picked.has(p.id), 'aria-label': `Select ${title(p)}` });
-    const look = () => `row${pays(p) ? ' gold' : ''}${picked.has(p.id) ? ' on' : ''}`;
+    const look = () => `row${pays(p) ? ' gold' : gifted(p) ? ' gift' : ''}${picked.has(p.id) ? ' on' : ''}`;
     const row = el('li', { class: look() }, box,
       el('button', { class: 'open', onclick: () => { openId = p.id; drawPerson(); $('person').showModal(); $('person').scrollTop = 0; } }, face(p),
         el('span', { class: 'who' }, el('b', { dir: 'auto' }, title(p) + (p.id === me ? ' (you)' : '')), el('small', {}, p.email)),
@@ -369,8 +372,9 @@ function drawPerson() {
     el('div', { class: pays(p) ? 'top gold' : 'top' }, face(p), el('div', {}, el('h2', { id: 'pname', dir: 'auto' }, title(p)), el('small', {}, p.email)),
       el('button', { class: 'x', 'aria-label': 'Close', onclick: () => $('person').close() }, '✕')),
     paidBox(p),
+    pays(p) ? null : el('button', { class: gifted(p) ? 'ghost' : 'premium', onclick: () => askPremium(p) }, gifted(p) ? 'Remove premium' : '★ Make premium'),
     el('div', { class: 'box' },
-      el('div', { class: 'line' }, el('span', { class: 'soft' }, 'Free access'), pays(p) ? null : el('span', { class: `pill ${tone}` }, text)),
+      el('div', { class: 'line' }, el('span', { class: 'soft' }, 'Free access'), pays(p) || gifted(p) ? null : el('span', { class: `pill ${tone}` }, text)),
       el('div', { class: 'big' }, days === null ? 'No date set' : days > 0 ? `Until ${date(p.trialEnds)}` : `Ended ${date(p.trialEnds)}`),
       el('div', { class: 'chips' }, ...[[7, '+7 days'], [30, '+30 days'], [90, '+90 days'], [365, '+1 year']].map(([n, label]) =>
         el('button', { onclick: () => give([p.id], { days: n }) }, label))),
@@ -386,6 +390,7 @@ function drawPerson() {
 function paidBox(p) {
   const s = p.paid;
   if (!s) return null;
+  if (s.gift) return el('div', { class: 'goldbox plain' }, el('b', {}, '★ Premium from you'), el('span', {}, `Free, with no end date${s.since ? `. Given on ${date(s.since)}` : ''}`));
   const where = STORES[s.store] || 'the store';
   const line = !s.active ? `Ended ${date(s.until)}` : !s.until ? 'Never ends' : s.renews ? `Renews on ${date(s.until)}` : `Cancelled. Works until ${date(s.until)}`;
   return el('div', { class: pays(p) ? 'goldbox' : 'goldbox plain' }, el('b', {}, s.test ? `Test purchase: ${s.plan}` : s.active ? `★ ${s.plan} member` : `Paid before: ${s.plan}`),
@@ -437,6 +442,16 @@ function askFree(ids) {
       if (!Number.isInteger(n) || n < 1 || n > 3650) return 'Type a number from 1 to 3650.';
       give(ids, { days: n });
     },
+  });
+}
+function askPremium(p) {
+  const give = !gifted(p);
+  // RevenueCat knows people by their sign-in, and the list only checks those.
+  if (give && !p.lastSignIn) return toast('They need to sign in to DayHive once first.', true);
+  ask({
+    heading: give ? `Make ${title(p)} premium?` : `Remove premium from ${title(p)}?`, yes: give ? 'Make premium' : 'Remove', danger: !give,
+    text: give ? 'They get everything in DayHive, free, until you remove it. Nothing is charged.' : 'They go back to their free days. If those have ended, DayHive will ask them to subscribe. Their data is kept.',
+    check() { act({ action: 'premium', ids: [p.id], give }, give ? `${title(p)} is now premium` : 'Premium removed'); },
   });
 }
 const askReset = (ids) => ask({

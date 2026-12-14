@@ -260,3 +260,9 @@ a { color: var(--p); }
 }
 #bulk.away { display: none; }
 .line.head { display: flex; justify-content: space-between; gap: 14px; }
+
+/* premium given by the owner: a golden edge, while people who paid get the whole card */
+.row.gift { box-shadow: inset 5px 0 0 #e6b422, 0 1px 2px rgba(40, 36, 110, .07); }
+.row.gift.on { box-shadow: inset 5px 0 0 #e6b422, 0 0 0 2px var(--p); }
+.pill.gift { background: #ffe9ad; color: #5a3d00; }
+button.premium { background: linear-gradient(100deg, #ffe08a, #ffd15c); color: #3b2800; }
