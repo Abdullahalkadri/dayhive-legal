@@ -8,15 +8,15 @@
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
 <title>DayHive control</title>
-<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="icon" href="logo.svg?v=20261214160515" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/img/dayhive-logo.png">
-<link rel="stylesheet" href="admin.css">
+<link rel="stylesheet" href="admin.css?v=20261214160515">
 </head>
 <body>
 
 <section id="door">
   <div class="card">
-    <img src="logo.svg" alt="" width="72" height="72">
+    <img src="logo.svg?v=20261214160515" alt="" width="72" height="72">
     <form id="signin">
       <h1>Welcome back</h1>
       <p class="soft">Sign in to manage DayHive accounts.</p>
@@ -42,7 +42,7 @@
 
 <div id="app" hidden>
   <header>
-    <img src="logo.svg" alt="" width="36" height="36">
+    <img src="logo.svg?v=20261214160515" alt="" width="36" height="36">
     <strong>Day<span>Hive</span></strong><em>Control</em>
     <button id="reload" class="quiet" aria-label="Refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-.7 4.3M20 5v6h-6"/></svg><span>Refresh</span></button>
     <button class="quiet" data-out aria-label="Sign out"><svg viewBox="0 0 24 24"><path d="M14 8V5H5v14h9v-3M10 12h11m-3-3 3 3-3 3"/></svg><span>Sign out</span></button>
@@ -80,7 +80,7 @@
 <dialog id="ask" aria-labelledby="atitle"><form id="aform" method="dialog"></form></dialog>
 <div id="toast" role="status"></div>
 
-<script src="config.js"></script>
-<script src="admin.js"></script>
+<script src="config.js?v=20261214160515"></script>
+<script src="admin.js?v=20261214160515"></script>
 </body>
 </html>
