@@ -6,20 +6,20 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://pub-884b0515af1a44e982916c9a131518ef.r2.dev; media-src https://pub-884b0515af1a44e982916c9a131518ef.r2.dev; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
 <title>DayHive control</title>
-<link rel="icon" href="logo.svg?v=20261214160515" type="image/svg+xml">
+<link rel="icon" href="logo.svg?v=20261214191034" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/img/dayhive-logo.png">
-<link rel="stylesheet" href="admin.css?v=20261214160515">
+<link rel="stylesheet" href="admin.css?v=20261214191034">
 </head>
 <body>
 
 <section id="door">
   <div class="card">
-    <img src="logo.svg?v=20261214160515" alt="" width="72" height="72">
+    <img src="logo.svg?v=20261214191034" alt="" width="72" height="72">
     <form id="signin">
       <h1>Welcome back</h1>
-      <p class="soft">Sign in to manage DayHive accounts.</p>
+      <p class="soft">Use your control login, not your normal DayHive one.</p>
       <label>E-mail<input id="email" type="email" autocomplete="username" required></label>
       <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
       <button class="main">Continue</button>
@@ -33,6 +33,7 @@
         <p class="soft">Cannot scan? Type this key into the app:<br><code id="secret"></code></p>
       </div>
       <label class="codebox"><span class="sr">6-digit code</span><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required></label>
+      <label class="tick"><input id="remember" type="checkbox" checked>Keep me signed in on this device</label>
       <button class="main">Open</button>
       <button type="button" class="link" data-out>Use another account</button>
     </form>
@@ -42,14 +43,32 @@
 
 <div id="app" hidden>
   <header>
-    <img src="logo.svg?v=20261214160515" alt="" width="36" height="36">
+    <button id="menu" class="quiet" aria-label="Menu" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <img src="logo.svg?v=20261214191034" alt="" width="36" height="36">
     <strong>Day<span>Hive</span></strong><em>Control</em>
     <button id="reload" class="quiet" aria-label="Refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-.7 4.3M20 5v6h-6"/></svg><span>Refresh</span></button>
-    <button class="quiet" data-out aria-label="Sign out"><svg viewBox="0 0 24 24"><path d="M14 8V5H5v14h9v-3M10 12h11m-3-3 3 3-3 3"/></svg><span>Sign out</span></button>
   </header>
 
-  <main>
-    <h1>People</h1>
+  <nav id="side" aria-label="Menu">
+    <button data-go="users"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.500V19M10 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M20 19v-1.500a3.500 3.500 0 0 0-2.500-3.300M15.500 4.200a3.500 3.500 0 0 1 0 6.600"/></svg>Users</button>
+    <button data-go="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-10"/></svg>Statistics</button>
+    <button data-go="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4"/></svg>Posting plan</button>
+    <a href="https://claude.ai/artifact/67F1y9gKADxasjGdMWz9An" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6 4 4 6-8M15 7h5v5"/></svg>Growth plan</a>
+    <h2>Open elsewhere</h2>
+    <a href="https://app.revenuecat.com/" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 17 7M10 7h7v7"/></svg>RevenueCat</a>
+    <a href="https://play.google.com/console/" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 17 7M10 7h7v7"/></svg>Google Play</a>
+    <a href="https://appstoreconnect.apple.com/apps/6845391788" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 17 7M10 7h7v7"/></svg>App Store Connect</a>
+    <a href="https://ads.apple.com/app-store" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 17 7M10 7h7v7"/></svg>Apple Ads</a>
+    <a href="https://supabase.com/dashboard/project/oswblpsrwatsdvqgfxyz" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 17 7M10 7h7v7"/></svg>Supabase</a>
+    <a href="https://dayhive.online/" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 17 7M10 7h7v7"/></svg>Website</a>
+    <button id="bye" class="last"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 8V5H5v14h9v-3M10 12h11m-3-3 3 3-3 3"/></svg>Sign out</button>
+  </nav>
+  <div id="veil"></div>
+
+  <main id="view-stats" hidden></main>
+  <main id="view-plan" hidden></main>
+  <main id="view-users">
+    <h1>Users</h1>
     <p class="soft" id="updated"></p>
     <nav id="tiles" aria-label="Quick filters"></nav>
 
@@ -64,7 +83,7 @@
       <button id="clear" class="link" hidden>Clear filters</button>
     </div>
     <ul id="list"></ul>
-    <p class="soft note">Paid subscriptions are not shown here. You can see those in RevenueCat.</p>
+    <p class="soft note">Golden cards have paid. <span id="paynote"></span></p>
   </main>
 
   <div id="bulk" hidden>
@@ -80,7 +99,7 @@
 <dialog id="ask" aria-labelledby="atitle"><form id="aform" method="dialog"></form></dialog>
 <div id="toast" role="status"></div>
 
-<script src="config.js?v=20261214160515"></script>
-<script src="admin.js?v=20261214160515"></script>
+<script src="config.js?v=20261214191034"></script>
+<script src="admin.js?v=20261214191034"></script>
 </body>
 </html>

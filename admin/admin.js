@@ -4,7 +4,8 @@
 const $ = (id) => document.getElementById(id);
 const { url, key } = window.DAYHIVE;
 const DAY = 86400000;
-let token = sessionStorage.getItem('dh-admin') || '';
+const STORE = 'dh-control';
+let token = '', refresh = '', expires = 0;
 let factor = '', pending = '', people = [], me = '', openId = '';
 const picked = new Set();
 
@@ -23,7 +24,35 @@ async function call(path, body, { bearer = token, method = 'POST' } = {}) {
   }
   return data;
 }
-const api = (body) => call('/functions/v1/admin', body);
+
+/* ---------- staying signed in ----------
+   The code from the authenticator is asked once per device: the sign-in is kept here and renewed by itself. */
+function kept() {
+  try { return JSON.parse(localStorage.getItem(STORE) || sessionStorage.getItem(STORE)) || null; } catch { return null; }
+}
+function use(s) { token = s.token; refresh = s.refresh; expires = s.expires; }
+function keep(session, lasting) {
+  use({ token: session.access_token, refresh: session.refresh_token, expires: Date.now() + (session.expires_in || 3600) * 1000 });
+  const place = lasting ?? !!localStorage.getItem(STORE) ? localStorage : sessionStorage;
+  place.setItem(STORE, JSON.stringify({ token, refresh, expires }));
+}
+const alone = (work) => (navigator.locks ? navigator.locks.request(STORE, work) : work());
+async function ready() {
+  if (expires - Date.now() > 60000) return;
+  // One tab at a time: a sign-in can be renewed only once, and the other tabs then read the new one.
+  await alone(async () => {
+    const now = kept();
+    if (now) use(now);
+    if (expires - Date.now() > 60000) return;
+    try { keep(await call('/auth/v1/token?grant_type=refresh_token', { refresh_token: refresh }, { bearer: '' })); }
+    catch (e) { if (e.status >= 400 && e.status < 500 && e.status !== 429) e.status = 401; throw e; }
+  });
+}
+async function api(body) {
+  await ready();
+  try { return await call('/functions/v1/admin', body); }
+  catch (e) { if (e.status === 403) { e.status = 401; e.why = 'That is not the control login. Use the one you made for this page.'; } throw e; }
+}
 
 /* ---------- small helpers ---------- */
 function el(tag, props = {}, ...kids) {
@@ -34,6 +63,8 @@ function el(tag, props = {}, ...kids) {
   node.append(...kids.filter((k) => k !== null && k !== undefined));
   return node;
 }
+// Like replaceChildren, but leaves out the parts that are empty.
+const fill = (node, ...kids) => node.replaceChildren(...kids.filter((k) => k !== null && k !== undefined));
 function icon(path) {
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
   svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); p.setAttribute('d', path); svg.append(p);
@@ -52,7 +83,7 @@ async function busy(work) {
   const buttons = [...document.querySelectorAll('button')].filter((b) => !b.disabled);
   buttons.forEach((b) => (b.disabled = true));
   try { await work(); } catch (e) {
-    if (e.status === 401 && token) leave('Your session ended. Please sign in again.');
+    if (e.status === 401 && token) leave(e.why || 'Please sign in again.');
     else if ($('app').hidden) doorSay(e.message); else toast(e.message, true);
   } finally { buttons.forEach((b) => (b.disabled = false)); }
 }
@@ -73,9 +104,12 @@ const active = (p) => Math.max(stamp(p.lastSeen), stamp(p.lastSignIn));
 const title = (p) => p.name.trim() || p.email.split('@')[0] || 'No name';
 const since = (time, days) => time > Date.now() - days * DAY;
 const uses = (p, name) => p.platforms.some((x) => x.toLowerCase().startsWith(name));
+const pays = (p) => !!p.paid && p.paid.active && !p.paid.test;
+const STORES = { play_store: 'Google Play', app_store: 'the App Store', mac_app_store: 'the App Store', stripe: 'the web' };
 function status(p) {
   const days = left(p);
   if (blocked(p)) return ['Blocked', 'bad'];
+  if (pays(p)) return [`★ ${p.paid.plan}`, 'paid'];
   if (!p.confirmed) return ['Not confirmed', 'warn'];
   if (days === null) return ['No free days', ''];
   if (days <= 0) return ['Free days ended', 'bad'];
@@ -91,6 +125,7 @@ function face(p) {
 // One choice per line; the lines work together ("ended" + "iPhone"). Tapping a choice again takes it off.
 const FILTERS = {
   access: ['Access', {
+    paying: ['Paying', pays],
     free: ['Free days left', (p) => left(p) > 0],
     ending: ['Ending in 3 days', (p) => left(p) > 0 && left(p) <= 3],
     ended: ['Ended', (p) => left(p) !== null && left(p) <= 0],
@@ -119,6 +154,7 @@ const FILTERS = {
 };
 const TILES = [
   ['Everyone', null, null, 0],
+  ['Paying', 'access', 'paying', 'g'],
   ['Joined this week', 'joined', 'week', 1],
   ['Active this week', 'activity', 'week', 2],
   ['Ending in 3 days', 'access', 'ending', 3],
@@ -128,6 +164,7 @@ let chosen = {};
 const ending = (p, none) => { const d = left(p); return d === null || d <= 0 ? none : d; };
 const byName = (a, b) => title(a).localeCompare(title(b));
 const SORTS = {
+  paying: ['Paying first', (a, b) => pays(b) - pays(a) || stamp(b.joined) - stamp(a.joined)],
   joined: ['Newest first', (a, b) => stamp(b.joined) - stamp(a.joined)],
   oldest: ['Oldest first', (a, b) => stamp(a.joined) - stamp(b.joined)],
   seen: ['Most recently active', (a, b) => active(b) - active(a)],
@@ -145,11 +182,11 @@ function show(step) {
   $('signin').hidden = step !== 'signin'; $('second').hidden = step !== 'second';
 }
 function leave(text, calm) {
-  token = pending = factor = openId = ''; people = []; picked.clear(); chosen = {};
-  sessionStorage.removeItem('dh-admin');
+  token = refresh = pending = factor = openId = ''; expires = 0; people = []; picked.clear(); chosen = {}; world = null;
+  localStorage.removeItem(STORE); sessionStorage.removeItem(STORE);
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
   document.body.append($('toast'));
-  for (const id of ['list', 'tiles', 'pbody', 'aform', 'updated']) $(id).textContent = '';
+  for (const id of ['list', 'tiles', 'pbody', 'aform', 'updated', 'view-stats', 'view-plan']) $(id).textContent = '';
   $('password').value = $('code').value = $('search').value = '';
   $('bulk').hidden = true;
   show('signin'); doorSay(text, calm);
@@ -185,34 +222,71 @@ $('second').addEventListener('submit', (event) => {
   checking = true;
   busy(async () => {
     doorSay('Checking…', true);
+    let session;
     try {
       const challenge = await call(`/auth/v1/factors/${factor}/challenge`, {}, { bearer: pending });
-      const session = await call(`/auth/v1/factors/${factor}/verify`, { challenge_id: challenge.id, code: $('code').value }, { bearer: pending });
-      token = session.access_token;
+      session = await call(`/auth/v1/factors/${factor}/verify`, { challenge_id: challenge.id, code: $('code').value }, { bearer: pending });
     } catch (e) { $('code').value = ''; $('code').focus(); throw e; }
+    keep(session, $('remember').checked);
     pending = ''; $('code').value = ''; $('qr').removeAttribute('src'); $('secret').textContent = '';
     await load();
-    sessionStorage.setItem('dh-admin', token);
   }).finally(() => (checking = false));
 });
 // The sixth digit opens the page by itself.
 $('code').addEventListener('input', () => { if (/^\d{6}$/.test($('code').value)) $('second').requestSubmit(); });
-for (const b of document.querySelectorAll('[data-out]')) b.addEventListener('click', () => {
+function signOut() {
   const bearer = token || pending;
   if (bearer) call('/auth/v1/logout?scope=local', {}, { bearer }).catch(() => {});
   leave('You are signed out.', true);
+}
+// Here the answer matters: it must not say "every device" unless it happened.
+const signOutAll = () => busy(async () => {
+  await ready();
+  await call('/auth/v1/logout?scope=global', {});
+  leave('You are signed out on every device.', true);
+});
+document.querySelector('[data-out]').addEventListener('click', signOut);
+$('bye').addEventListener('click', () => {
+  const every = el('input', { type: 'checkbox' });
+  ask({
+    heading: 'Sign out?', text: 'Next time you will need your password and a code again.', yes: 'Sign out',
+    fields: [el('label', { class: 'tick' }, every, 'On all my devices (if one was lost)')],
+    check() { setTimeout(every.checked ? signOutAll : signOut); },
+  });
 });
 
 /* ---------- the list ---------- */
 async function load() {
   if (!people.length) $('list').replaceChildren(...[1, 2, 3, 4].map(() => el('li', { class: 'ghostrow' })));
   const data = await api({ action: 'list' });
-  people = data.users; me = data.me;
+  const known = new Map(people.map((p) => [p.id, p.paid]));
+  me = data.me;
+  // The control login itself is not a DayHive user.
+  people = data.users.filter((p) => p.id !== me);
+  for (const p of people) p.paid = known.get(p.id);
   for (const id of [...picked]) if (!people.some((p) => p.id === id)) picked.delete(id);
   doorSay(''); show('app');
   $('updated').textContent = `Updated at ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
   draw();
-  if ($('person').open) { if (people.some((p) => p.id === openId)) drawPerson(); else $('person').close(); }
+  if (openId && $('person').open) { if (people.some((p) => p.id === openId)) drawPerson(); else $('person').close(); }
+  payments(); // the list does not wait for these
+  if (view !== 'users') { world = null; drawView(); }
+}
+async function payments() {
+  const ids = people.filter((p) => p.lastSignIn).map((p) => p.id);
+  let failed = 0;
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const some = ids.slice(i, i + 100), data = await api({ action: 'paid', ids: some });
+      failed += data.failed;
+      for (const p of people) if (some.includes(p.id) && (data.paid[p.id] || !data.failed)) p.paid = data.paid[p.id];
+    }
+    $('paynote').textContent = failed ? `${many(failed)} could not be checked just now. Press Refresh to try again.` : 'Checked with RevenueCat just now.';
+  } catch { $('paynote').textContent = 'Payments could not be checked just now. Press Refresh to try again.'; }
+  if (!people.length) return;
+  draw();
+  if (view === 'stats') drawView();
+  if (openId && $('person').open) drawPerson();
 }
 function shown() {
   const words = $('search').value.trim().toLowerCase();
@@ -240,14 +314,15 @@ function draw() {
   $('list').replaceChildren(...rows.map((p) => {
     const [text, tone] = status(p);
     const box = el('input', { type: 'checkbox', checked: picked.has(p.id), 'aria-label': `Select ${title(p)}` });
-    const row = el('li', { class: picked.has(p.id) ? 'row on' : 'row' }, box,
+    const look = () => `row${pays(p) ? ' gold' : ''}${picked.has(p.id) ? ' on' : ''}`;
+    const row = el('li', { class: look() }, box,
       el('button', { class: 'open', onclick: () => { openId = p.id; drawPerson(); $('person').showModal(); $('person').scrollTop = 0; } }, face(p),
         el('span', { class: 'who' }, el('b', { dir: 'auto' }, title(p) + (p.id === me ? ' (you)' : '')), el('small', {}, p.email)),
         el('span', { class: 'seen' }, active(p) ? `Active ${/^\d+ \w+ \d{4}$/.test(ago(active(p))) ? ago(active(p)) : ago(active(p)).toLowerCase()}` : 'Never active'),
         el('span', { class: `pill ${tone}` }, text), icon('m9 6 6 6-6 6')));
     box.addEventListener('change', () => {
       if (box.checked) picked.add(p.id); else picked.delete(p.id);
-      row.className = box.checked ? 'row on' : 'row'; bar();
+      row.className = look(); bar();
     });
     return row;
   }));
@@ -282,11 +357,12 @@ function drawPerson() {
   const days = left(p), [text, tone] = status(p), mine = p.id === me;
   const fact = (k, v) => [el('dt', {}, k), el('dd', {}, v)];
   const devices = p.platforms.map((x) => x.replace(/^ios/i, 'iPhone').replace(/^./, (c) => (x.toLowerCase().startsWith('ios') ? c : c.toUpperCase()))).join(', ');
-  $('pbody').replaceChildren(
-    el('div', { class: 'top' }, face(p), el('div', {}, el('h2', { id: 'pname', dir: 'auto' }, title(p)), el('small', {}, p.email)),
+  fill($('pbody'),
+    el('div', { class: pays(p) ? 'top gold' : 'top' }, face(p), el('div', {}, el('h2', { id: 'pname', dir: 'auto' }, title(p)), el('small', {}, p.email)),
       el('button', { class: 'x', 'aria-label': 'Close', onclick: () => $('person').close() }, '✕')),
+    paidBox(p),
     el('div', { class: 'box' },
-      el('div', { class: 'line' }, el('span', { class: 'soft' }, 'Free access'), el('span', { class: `pill ${tone}` }, text)),
+      el('div', { class: 'line' }, el('span', { class: 'soft' }, 'Free access'), pays(p) ? null : el('span', { class: `pill ${tone}` }, text)),
       el('div', { class: 'big' }, days === null ? 'No date set' : days > 0 ? `Until ${date(p.trialEnds)}` : `Ended ${date(p.trialEnds)}`),
       el('div', { class: 'chips' }, ...[[7, '+7 days'], [30, '+30 days'], [90, '+90 days'], [365, '+1 year']].map(([n, label]) =>
         el('button', { onclick: () => give([p.id], { days: n }) }, label))),
@@ -298,6 +374,14 @@ function drawPerson() {
       el('button', { class: 'ghost', onclick: () => askReset([p.id]) }, 'Send password reset'),
       mine ? null : el('button', { class: 'ghost', onclick: () => askBlock([p.id], blocked(p)) }, blocked(p) ? 'Unblock this person' : 'Block this person'),
       mine ? null : el('button', { class: 'danger', onclick: () => askDelete(p) }, 'Delete account')));
+}
+function paidBox(p) {
+  const s = p.paid;
+  if (!s) return null;
+  const where = STORES[s.store] || 'the store';
+  const line = !s.active ? `Ended ${date(s.until)}` : !s.until ? 'Never ends' : s.renews ? `Renews on ${date(s.until)}` : `Cancelled. Works until ${date(s.until)}`;
+  return el('div', { class: pays(p) ? 'goldbox' : 'goldbox plain' }, el('b', {}, s.test ? `Test purchase: ${s.plan}` : s.active ? `★ ${s.plan} member` : `Paid before: ${s.plan}`),
+    el('span', {}, line), el('span', {}, `Bought on ${where}${s.since ? `, ${date(s.since)}` : ''}`));
 }
 $('person').addEventListener('click', (e) => { if (e.target === $('person')) $('person').close(); });
 
@@ -375,4 +459,130 @@ $('bulk').addEventListener('click', (e) => {
   if (what === 'block') { if (ids.includes(me)) toast('Your own account is selected. Untick it first.', true); else askBlock(ids, false); }
 });
 
-if (token) { show('app'); busy(load); } else show('signin');
+/* ---------- the side menu and its pages ---------- */
+const VIEWS = { users: 'Users', stats: 'Statistics', plan: 'Posting plan' };
+let view = 'users', world = null, tab = 'next';
+const small = matchMedia('(max-width: 900px)');
+function menu(open) { $('app').classList.toggle('shut', !open); $('menu').setAttribute('aria-expanded', String(open)); }
+$('menu').addEventListener('click', () => menu($('app').classList.contains('shut')));
+$('veil').addEventListener('click', () => menu(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && small.matches) menu(false); });
+small.addEventListener('change', () => menu(!small.matches));
+for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', () => { location.hash = b.dataset.go; if (small.matches) menu(false); });
+function openView() {
+  const want = location.hash.slice(1);
+  view = VIEWS[want] ? want : 'users';
+  for (const id of Object.keys(VIEWS)) $(`view-${id}`).hidden = id !== view;
+  for (const b of document.querySelectorAll('[data-go]')) { if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+  document.title = `${VIEWS[view]} · DayHive control`;
+  $('bulk').classList.toggle('away', view !== 'users');
+  scrollTo(0, 0);
+  if (people.length && view !== 'users') drawView();
+}
+addEventListener('hashchange', openView);
+async function drawView() {
+  const box = $(`view-${view}`), now = view;
+  if (!world) {
+    if (!box.childElementCount) box.replaceChildren(el('h1', {}, VIEWS[view]), ...[1, 2, 3].map(() => el('div', { class: 'ghostrow' })));
+    try { world = await api({ action: 'content' }); } catch (e) {
+      if (e.status === 401) return leave(e.why || 'Please sign in again.');
+      return box.replaceChildren(el('h1', {}, VIEWS[view]), el('p', { class: 'empty' }, 'This could not be loaded. Press Refresh to try again.'));
+    }
+  }
+  if (now !== view) return;
+  if (view === 'stats') drawStats(box); else if (view === 'plan') drawPlan(box);
+}
+
+/* ---------- statistics ---------- */
+const n = (v) => (v === null || v === undefined ? '–' : Number(v).toLocaleString('en'));
+const sum = (list, f) => list.reduce((a, x) => a + (f(x) || 0), 0);
+const shortDay = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+// rows: [label, value, full text]; every bar carries its own number, so no axis is needed.
+function bars(rows, every = 1) {
+  const top = Math.max(1, ...rows.map((r) => r[1]));
+  return [el('div', { class: 'bars', role: 'img', 'aria-label': rows.map((r) => r[2]).join('; ') }, ...rows.map(([, value, text]) => {
+    const bar = el('i');
+    bar.style.height = `${(value / top) * 82}%`;
+    return el('div', { title: text }, value ? n(value) : '', bar);
+  })), el('div', { class: 'days', 'aria-hidden': 'true' }, ...rows.map(([label], i) => el('span', {}, (rows.length - 1 - i) % every ? '' : label)))];
+}
+const table = (head, rows) => el('table', {}, el('thead', {}, el('tr', {}, ...head.map((h) => el('th', {}, h)))), el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', {}, c))))));
+const panel = (name, note, ...kids) => el('section', { class: 'panel' }, el('h2', {}, name), note ? el('p', { class: 'soft' }, note) : null, ...kids);
+const SOCIAL = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
+function drawStats(box) {
+  const r = world.report, platforms = Object.entries(SOCIAL).filter(([k]) => r?.platforms?.[k]).map(([k, name]) => [name, r.platforms[k]]);
+  const play = r?.play?.daily ?? [], apple = r?.apple?.daily ?? [], checked = people.some((p) => p.paid !== undefined) || $('paynote').textContent;
+  const fig = (value, label) => el('div', { class: 'fig' }, el('b', {}, value), label);
+  const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map((back) => {
+    const from = new Date(monday), to = new Date(monday);
+    from.setDate(from.getDate() - back * 7); to.setDate(to.getDate() - back * 7 + 7);
+    const count = people.filter((p) => stamp(p.joined) >= +from && stamp(p.joined) < +to).length;
+    return [shortDay(from), count, `Week of ${shortDay(from)}: ${count} new`];
+  });
+  const total = (d) => sum(Object.values(d.p), (x) => x?.[1]);
+  const views = world.days.slice(1).map((d, i) => { const gain = Math.max(0, total(d) - total(world.days[i])); return [shortDay(d.d), gain, `${shortDay(d.d)}: ${n(gain)} new views`]; }).slice(-14);
+  const seen = (v) => sum(Object.keys(SOCIAL), (k) => v[k]?.v);
+  const best = [...(r?.videos ?? [])].sort((a, b) => seen(b) - seen(a)).slice(0, 5);
+  fill(box, el('h1', {}, 'Statistics'), el('p', { class: 'soft' }, r ? `Views and downloads were last read on ${new Date(r.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}. Users are live.` : 'Views and downloads are not available right now.'),
+    el('div', { class: 'figs' }, fig(n(people.length), 'Users'), fig(n(people.filter((p) => since(active(p), 7)).length), 'Active this week'),
+      fig(checked ? n(people.filter(pays).length) : '…', 'Paying'), fig(r ? n(sum(platforms, (p) => p[1].viewsTotal)) : '–', 'Video views'), fig(r ? n(sum(play, (d) => d.n) + sum(apple, (d) => d.n)) : '–', 'App downloads')),
+    el('div', { class: 'grid' },
+      panel('New users each week', 'Each bar is a week, starting on Monday', ...bars(weeks)),
+      views.length ? panel('New video views each day', 'All platforms together', ...bars(views, 3)) : null,
+      platforms.length ? panel('Social media', '', table(['', 'Followers', 'Videos', 'Views'], platforms.map(([name, p]) => [name, n(p.followers), n(p.posts), n(p.viewsTotal)]))) : null,
+      r ? panel('App stores', [['Google Play', play], ['App Store', apple]].filter(([, d]) => d.length).map(([name, d]) => `${name} counted from ${shortDay(d[0].d)}`).join(', '), table(['', 'Downloads', 'Rating', 'Data until'], [
+        ['Google Play', n(sum(play, (d) => d.n)), r.play?.rating ? String(r.play.rating) : 'None yet', r.play?.upTo ? shortDay(r.play.upTo) : '–'],
+        ['App Store', n(sum(apple, (d) => d.n)), r.apple?.rating ? String(r.apple.rating) : 'None yet', r.apple?.upTo ? shortDay(r.apple.upTo) : '–'],
+      ])) : null,
+      best.length ? panel('Most watched videos', '', table(['', 'Views'], best.map((v) => [`${v.n}. ${v.name}`, n(seen(v))]))) : null,
+      panel('Devices', 'Users who opened DayHive on each', table(['', 'Users'], [['Android', 'android'], ['iPhone', 'ios'], ['Windows', 'windows']].map(([name, id]) => [name, n(people.filter((p) => uses(p, id)).length)])))),
+    el('a', { class: 'more', href: 'https://claude.ai/artifact/UPHwJVc2qteChJKhaJMJTq', target: '_blank', rel: 'noopener noreferrer' }, 'Open the detailed statistics page ↗'));
+}
+
+/* ---------- posting plan ---------- */
+const STATES = { posted: ['Posted', 'good'], scheduled: ['Scheduled', 'warn'], stopped: ['Stopped', 'bad'], missed: ['Missed', 'bad'], none: ['Not scheduled', ''] };
+const dubai = (t, options) => new Date(t).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', ...options });
+const slot = (t) => (t ? dubai(t, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'No date');
+function drawPlan(box) {
+  if (!world.plan) return box.replaceChildren(el('h1', {}, 'Posting plan'), el('p', { class: 'empty' }, 'The plan could not be read just now. Press Refresh to try again.'));
+  const by = (a, b) => stamp(a.at) - stamp(b.at);
+  const coming = world.plan.filter((p) => p.state !== 'posted' && stamp(p.at) > Date.now()).sort(by), next = coming.find((p) => p.state === 'scheduled');
+  const past = world.plan.filter((p) => p.state === 'posted').sort((a, b) => by(b, a));
+  const groups = { next: ['Coming up', coming], past: ['Posted', past], all: ['All', [...world.plan].sort((a, b) => a.n - b.n)] };
+  const last = coming.filter((p) => p.state === 'scheduled').at(-1);
+  fill(box, el('h1', {}, 'Posting plan'),
+    el('p', { class: 'soft' }, last ? `Posts are scheduled until ${dubai(last.at, { day: 'numeric', month: 'long' })}. Times are Dubai time.` : 'Nothing is scheduled right now.'),
+    el('div', { class: 'tabs' }, ...Object.entries(groups).map(([id, [label, list]]) => el('button', { 'aria-pressed': String(tab === id), onclick: () => { tab = id; drawPlan(box); } }, `${label} (${list.length})`))),
+    el('ul', { class: 'posts' }, ...groups[tab][1].map((p) => {
+      const picture = el('img', { src: `${world.media}/thumbs/${p.id}.jpg`, alt: '', loading: 'lazy', width: 78, height: 112 });
+      const [text, tone] = STATES[p.state];
+      return el('li', {}, el('button', { class: p === next ? 'post next' : 'post', onclick: () => drawPost(p) }, picture,
+        el('div', {}, el('small', {}, slot(p.at)), el('b', { dir: 'auto' }, `${p.n}. ${p.name}`), el('span', { class: `pill ${tone}` }, p === next ? 'Next' : text))));
+    })),
+    groups[tab][1].length ? null : el('p', { class: 'empty' }, 'Nothing here.'),
+    el('a', { class: 'more', href: 'https://claude.ai/artifact/XJehXgXWqkmMMTYJyZLm2K', target: '_blank', rel: 'noopener noreferrer' }, 'Approve or change posts ↗'));
+}
+function drawPost(p) {
+  openId = '';
+  const [text, tone] = STATES[p.state], words = [p.caption, p.link, p.hashtags].filter(Boolean).join('\n\n');
+  const on = Object.entries(SOCIAL).filter(([k]) => p.on[k]).map(([, name]) => name).join(', ');
+  fill($('pbody'),
+    el('div', { class: 'line head' }, el('div', {}, el('h2', { id: 'pname', dir: 'auto' }, `${p.n}. ${p.name}`), el('small', {}, slot(p.at))),
+      el('button', { class: 'x', 'aria-label': 'Close', onclick: () => $('person').close() }, '✕')),
+    el('video', { src: `${world.media}/queue/${p.id}.mp4`, poster: `${world.media}/thumbs-hd/${p.id}.jpg`, controls: true, preload: 'none', playsInline: true }),
+    el('div', {}, el('span', { class: `pill ${tone}` }, text)),
+    on ? el('p', {}, `On ${on}`) : null,
+    el('div', { class: 'box' }, el('p', { class: 'cap', dir: 'auto' }, words),
+      el('button', { class: 'ghost', onclick: () => navigator.clipboard.writeText(words).then(() => toast('Copied'), () => toast('Could not copy', true)) }, 'Copy the text')));
+  $('person').showModal(); $('person').scrollTop = 0;
+}
+$('person').addEventListener('close', () => { openId = ''; $('pbody').replaceChildren(); document.body.append($('toast')); });
+
+sessionStorage.removeItem('dh-admin');
+menu(!small.matches);
+openView();
+{
+  const before = kept();
+  if (before) { use(before); show('app'); busy(load); } else show('signin');
+}
