@@ -95,7 +95,7 @@ const stamp = (value) => (value ? Date.parse(value) : 0);
 function ago(time) {
   if (!time) return 'Never';
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(time).setHours(0, 0, 0, 0)) / DAY);
-  return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 30 ? `${days} days ago` : date(time);
+  return days <= 0 ? `Today at ${new Date(time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : days === 1 ? 'Yesterday' : days < 30 ? `${days} days ago` : date(time);
 }
 
 /* ---------- about a person ---------- */
