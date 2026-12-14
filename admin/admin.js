@@ -10,8 +10,9 @@ let factor = '', pending = '', people = [], me = '', openId = '';
 const picked = new Set();
 
 /* ---------- server ---------- */
-async function call(path, body, { bearer = token, method = 'POST' } = {}) {
+async function call(path, body, { bearer = token, method = 'POST', step } = {}) {
   const headers = { apikey: key, 'Content-Type': 'application/json' };
+  if (step) headers['x-step'] = step;
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
   let res;
   try { res = await fetch(url + path, { method, headers, body: body && JSON.stringify(body) }); }
@@ -197,6 +198,13 @@ $('signin').addEventListener('submit', (event) => {
     doorSay('Signing in…', true);
     const session = await call('/auth/v1/token?grant_type=password', { email: $('email').value.trim(), password: $('password').value }, { bearer: '' });
     pending = session.access_token; $('password').value = '';
+    // Before any code: a code signs an account out everywhere else, so only the control login may get there.
+    try { await call('/functions/v1/admin', {}, { bearer: pending, step: 'hello' }); } catch (e) {
+      call('/auth/v1/logout?scope=local', {}, { bearer: pending }).catch(() => {});
+      pending = '';
+      if (e.status === 403) throw new Error('This is not the control login. Use the e-mail you made for this page (the one with +control).');
+      throw e;
+    }
     const user = await call('/auth/v1/user', undefined, { bearer: pending, method: 'GET' });
     const factors = user.factors || [];
     const ready = factors.find((f) => f.factor_type === 'totp' && f.status === 'verified');
