@@ -1,0 +1,28 @@
+:root { --bg:#f6f5fb; --card:#fff; --ink:#1c1b29; --soft:#66647a; --line:#e3e1ee; --accent:#5b4bd6; --bad:#b3261e; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14131c; --card:#1e1d29; --ink:#eceaf6; --soft:#a5a2ba; --line:#34324a; --accent:#a59bff; --bad:#ff8a80; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 16px 16px 220px; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; max-width: 900px; margin-inline: auto; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+h1 { font-size: 22px; } h2 { font-size: 18px; margin: 0; }
+.box { display: grid; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; max-width: 380px; margin: 24px auto; }
+label { display: grid; gap: 4px; }
+input, select, button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; min-height: 42px; }
+input[type=checkbox] { min-height: 0; width: 20px; height: 20px; accent-color: var(--accent); }
+button { background: var(--accent); color: var(--bg); border-color: var(--accent); cursor: pointer; }
+button.plain { background: var(--card); color: var(--ink); border-color: var(--line); }
+button.danger { background: var(--bad); border-color: var(--bad); }
+button:disabled { opacity: .5; }
+#qr { background: #fff; padding: 8px; border-radius: 8px; }
+code { word-break: break-all; }
+#msg { min-height: 1.4em; font-weight: 600; } #msg.bad { color: var(--bad); }
+#totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 16px; }
+#totals div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; color: var(--soft); }
+#totals b { display: block; font-size: 24px; color: var(--ink); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; } .bar input { flex: 1 1 220px; }
+.all { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.person { display: grid; grid-template-columns: auto 1fr; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 8px; cursor: pointer; }
+.person b, .person span { display: block; overflow-wrap: anywhere; } .person span, .note { color: var(--soft); font-size: 13px; }
+.person .flag { color: var(--bad); }
+#actions { position: fixed; inset: auto 0 0 0; background: var(--card); border-top: 1px solid var(--line); padding: 12px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; max-height: 50vh; overflow: auto; }
+#actions span { display: flex; gap: 4px; } #days { width: 90px; }

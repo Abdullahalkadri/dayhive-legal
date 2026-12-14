@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
+<title>DayHive control</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header><h1>DayHive control</h1><button id="out" class="plain" hidden>Sign out</button></header>
+<p id="msg" role="status"></p>
+
+<form id="signin" class="box">
+  <h2>Sign in</h2>
+  <label>E-mail<input id="email" type="email" autocomplete="username" required></label>
+  <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+  <button>Continue</button>
+</form>
+
+<form id="second" class="box" hidden>
+  <h2>Authenticator code</h2>
+  <div id="enrol" hidden>
+    <p>First time only: scan this with an authenticator app (Google Authenticator, Microsoft Authenticator or your password manager), then type the 6-digit code it shows.</p>
+    <img id="qr" alt="Code to scan" width="200" height="200">
+    <p>Cannot scan? Type this key into the app: <code id="secret"></code></p>
+  </div>
+  <label>6-digit code<input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+  <button>Open</button>
+</form>
+
+<main id="main" hidden>
+  <section id="totals"></section>
+  <div class="bar">
+    <input id="search" type="search" placeholder="Search name, e-mail or phone">
+    <select id="filter">
+      <option value="all">Everyone</option>
+      <option value="ending">Free days end within 3 days</option>
+      <option value="ended">Free days ended</option>
+      <option value="unconfirmed">E-mail not confirmed</option>
+      <option value="blocked">Blocked</option>
+    </select>
+    <button id="reload" class="plain">Refresh</button>
+  </div>
+  <label class="all"><input id="all" type="checkbox"> Select everyone shown</label>
+  <div id="list"></div>
+  <p class="note">The free-day date does not show paid subscriptions. Those are in RevenueCat.</p>
+</main>
+
+<div id="actions" hidden>
+  <b id="chosen"></b>
+  <span><input id="days" type="number" min="1" max="3650" value="30" aria-label="Number of days"><button data-do="add">Add free days</button></span>
+  <span><input id="until" type="date" aria-label="End date"><button data-do="until">Set end date</button></span>
+  <button data-do="reset">Send password reset</button>
+  <button data-do="block">Block</button>
+  <button data-do="unblock">Unblock</button>
+  <button data-do="delete" class="danger">Delete account</button>
+</div>
+
+<script src="config.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>
