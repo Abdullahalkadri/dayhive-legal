@@ -413,3 +413,12 @@ button.small { min-height: 38px; padding: 6px 18px; border-radius: 99px; }
 .tpl .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tpl .acts select { width: auto; flex: 1; min-width: 160px; }
 .tpl .acts .count { flex-basis: 100%; }
+
+/* emoji picker */
+.emoji { position: relative; display: inline-flex; }
+.emoji-btn { min-height: 38px; min-width: 42px; padding: 4px 10px; font-size: 19px; line-height: 1; border-radius: 12px; }
+.emoji-panel { position: absolute; z-index: 9; bottom: calc(100% + 8px); left: 0; width: min(330px, 86vw); max-height: 300px; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shade); padding: 12px; display: grid; gap: 10px; animation: pop .15s ease-out; }
+.emoji-group small { display: block; color: var(--soft); font-size: 12px; font-weight: 600; margin: 0 0 4px 4px; }
+.emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.emoji-grid button { background: none; min-height: 36px; padding: 0; font-size: 21px; border-radius: 10px; color: inherit; }
+.emoji-grid button:hover, .emoji-grid button:focus-visible { background: var(--tint); }

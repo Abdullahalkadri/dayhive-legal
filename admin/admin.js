@@ -845,7 +845,7 @@ function reviewCard(r, box) {
     composer = el('div', { class: 'composer' },
       el('div', { class: 'c-top' }, el('b', {}, r.reply ? 'Edit your reply' : 'Your reply'), pick),
       text, meter,
-      el('div', { class: 'c-foot' }, count, el('span', { class: 'grow' }),
+      el('div', { class: 'c-foot' }, emojiButton(text, tally), count, el('span', { class: 'grow' }),
         el('button', { class: 'ghost', onclick: () => { writing = ''; draft = ''; drawReviews(box); } }, 'Cancel'), send));
     setTimeout(() => { text.focus(); text.setSelectionRange(text.value.length, text.value.length); }, 0);
   } else if (r.canReply) {
@@ -868,6 +868,49 @@ function reviewCard(r, box) {
     composer);
 }
 
+// Emoji picker for a text box: puts the emoji where the cursor is. The last ones used come first.
+const EMOJI = [
+  ['Smiles', '😊 😀 😄 😁 🙂 😉 😍 🥰 😇 🤗 😅 😂 🤩 😎 🥲 🙏'],
+  ['Love and thanks', '❤️ 🧡 💛 💚 💙 💜 🤍 💖 💯 👍 👏 🙌 🤝 💪 👌 ✌️'],
+  ['Celebrate', '🎉 🥳 ✨ 🌟 ⭐ 🔥 🚀 🏆 🎯 ✅ ☑️ 🎁 🎈 💡 📈 🆕'],
+  ['Your day', '🤲 🕌 🌙 ☀️ 🌅 📿 📖 ⏰ 📅 📝 💰 💸 🏃 💧 🍃 🐝'],
+  ['Sorry and help', '😔 🙇 😢 🛠️ 🔧 🐞 📩 💬 📲 ⚙️ 🔄 ⬆️ 👀 🤔 ⏳ 👋'],
+];
+const RECENT = 'dh-emoji-recent';
+let emojiOpen = null;
+function emojiButton(text, changed) {
+  const wrap = el('span', { class: 'emoji' });
+  const panel = el('div', { class: 'emoji-panel', role: 'dialog', 'aria-label': 'Emoji', hidden: true });
+  const btn = el('button', { type: 'button', class: 'ghost emoji-btn', 'aria-label': 'Add an emoji', 'aria-expanded': 'false', title: 'Add an emoji' }, '😊');
+  let at = [text.value.length, text.value.length];
+  const remember = () => { at = [text.selectionStart, text.selectionEnd]; };
+  text.addEventListener('keyup', remember); text.addEventListener('click', remember); text.addEventListener('input', remember);
+  const put = (e) => {
+    const [a, b] = at;
+    text.value = text.value.slice(0, a) + e + text.value.slice(b);
+    at = [a + e.length, a + e.length];
+    text.focus(); text.setSelectionRange(at[0], at[0]);
+    changed?.();
+    const recent = [e, ...JSON.parse(localStorage.getItem(RECENT) || '[]').filter((x) => x !== e)].slice(0, 16);
+    localStorage.setItem(RECENT, JSON.stringify(recent));
+  };
+  const draw = () => {
+    const recent = JSON.parse(localStorage.getItem(RECENT) || '[]');
+    fill(panel, ...[...(recent.length ? [['Recently used', recent.join(' ')]] : []), ...EMOJI].map(([name, list]) => el('div', { class: 'emoji-group' },
+      el('small', {}, name),
+      el('div', { class: 'emoji-grid' }, ...list.split(' ').map((e) => el('button', { type: 'button', 'aria-label': e, onclick: () => put(e) }, e))))));
+  };
+  const close = () => { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (emojiOpen === close) emojiOpen = null; };
+  btn.addEventListener('click', () => {
+    if (!panel.hidden) return close();
+    emojiOpen?.(); draw(); panel.hidden = false; btn.setAttribute('aria-expanded', 'true'); emojiOpen = close;
+  });
+  wrap.append(btn, panel);
+  return wrap;
+}
+document.addEventListener('click', (e) => { if (emojiOpen && !e.target.closest?.('.emoji')) emojiOpen(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && emojiOpen) emojiOpen(); });
+
 // Reply templates: change, add, remove; saved on the server, so every device has the same ones.
 function editTemplates(box) {
   let list = (reviews.templates || []).map((t) => ({ ...t }));
@@ -883,7 +926,7 @@ function editTemplates(box) {
       text.addEventListener('input', tally); tally();
       const use = el('select', { 'aria-label': 'Suggest for', onchange: (e) => (t.use = e.target.value) },
         ...Object.entries(USE_NAME).map(([v, label]) => el('option', { value: v, selected: t.use === v }, `Suggest for: ${label}`)));
-      return el('div', { class: 'tpl' }, title, text, el('div', { class: 'acts' }, n, use,
+      return el('div', { class: 'tpl' }, title, text, el('div', { class: 'acts' }, emojiButton(text, tally), n, use,
         el('button', { class: 'ghost', type: 'button', onclick: () => { list.splice(i, 1); draw(); } }, 'Remove')));
     }),
     el('button', { class: 'ghost', onclick: () => { list.push({ title: 'New template', text: 'Hi {name}, thank you for your review!', use: 'any' }); draw(); } }, 'Add a template'),
