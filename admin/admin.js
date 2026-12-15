@@ -187,7 +187,7 @@ function show(step) {
   $('signin').hidden = step !== 'signin'; $('second').hidden = step !== 'second';
 }
 function leave(text, calm) {
-  token = refresh = pending = factor = openId = ''; expires = 0; people = []; picked.clear(); chosen = {}; world = null; reviews = null;
+  token = refresh = pending = factor = openId = ''; expires = 0; people = []; picked.clear(); chosen = {}; world = null; reviews = null; shownNew.clear(); clearInterval(reviewTimer); badges();
   localStorage.removeItem(STORE); sessionStorage.removeItem(STORE);
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
   document.body.append($('toast'));
@@ -282,7 +282,8 @@ async function load() {
   draw();
   if (openId && $('person').open) { if (people.some((p) => p.id === openId)) drawPerson(); else $('person').close(); }
   payments(); // the list does not wait for these
-  if (view !== 'users') { world = null; reviews = null; drawView(); }
+  world = null; checkReviews(); // the menu shows new reviews on every page
+  if (view !== 'users' && view !== 'reviews') drawView();
 }
 async function payments() {
   const ids = people.filter((p) => p.lastSignIn).map((p) => p.id);
@@ -500,10 +501,10 @@ function openView() {
   view = VIEWS[want] ? want : 'users';
   for (const id of Object.keys(VIEWS)) $(`view-${id}`).hidden = id !== view;
   for (const b of document.querySelectorAll('[data-go]')) { if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
-  document.title = `${VIEWS[view]} · DayHive control`;
+  badges();
   $('bulk').classList.toggle('away', view !== 'users');
   scrollTo(0, 0);
-  if (people.length && view !== 'users') drawView();
+  if (view !== 'users' && token && !$('app').hidden && (people.length || view === 'reviews')) drawView();
 }
 addEventListener('hashchange', openView);
 async function drawView() {
@@ -610,70 +611,222 @@ function drawPost(p) {
 $('person').addEventListener('close', () => { openId = ''; $('pbody').replaceChildren(); document.body.append($('toast')); });
 
 /* ---------- store reviews ----------
-   Read from Google Play and the App Store by the server; a reply is posted there and shows publicly on the store. */
-let reviews = null, rtab = 'open', writing = '';
+   Read from Google Play and the App Store by the server; a reply is posted there and shows publicly on the store.
+   A review is new until it has been shown on this page; the menu, the store chips and the tab title count them. */
+let reviews = null, writing = '', draft = '', reviewTimer = 0, fetchingReviews = null;
+const rf = { store: 'all', status: 'all', stars: '', sort: 'new', q: '' };
+const shownNew = new Set(); // new this visit: keeps its "New" mark after it is marked as read
 const LIMIT = { play: 350, apple: 5970 };
 const STORE_NAME = { play: 'Google Play', apple: 'App Store' };
 const STATE_NAME = { PUBLISHED: 'Published', PENDING_PUBLISH: 'Waiting for Apple to publish it' };
-async function drawReviews(box) {
-  if (!reviews) {
-    if (!box.childElementCount) box.replaceChildren(el('h1', {}, 'Reviews'), ...[1, 2, 3].map(() => el('div', { class: 'ghostrow' })));
+const USE_NAME = { happy: '5 stars', mixed: '4 stars', unhappy: '1 to 3 stars', any: 'Any review' };
+const rkey = (r) => `${r.store}:${r.id}`;
+const arabic = (t) => /[\u0600-\u06FF]/.test(t || '');
+
+async function checkReviews() {
+  if (fetchingReviews) return fetchingReviews;
+  fetchingReviews = (async () => {
     try { reviews = await api({ action: 'reviews' }); } catch (e) {
       if (e.status === 401) return leave(e.why || 'Please sign in again.');
-      return box.replaceChildren(el('h1', {}, 'Reviews'), el('p', { class: 'empty' }, 'Reviews could not be loaded. Press Refresh to try again.'));
-    }
+      if (!reviews && view === 'reviews') $('view-reviews').replaceChildren(el('h1', {}, 'Reviews'), el('p', { class: 'empty' }, 'Reviews could not be loaded. Press Refresh to try again.'));
+      return;
+    } finally { fetchingReviews = null; }
+    badges();
+    if (view === 'reviews') drawReviews($('view-reviews'));
+  })();
+  clearInterval(reviewTimer); reviewTimer = setInterval(() => { if (!document.hidden && token) checkReviews(); }, 10 * 60000);
+  return fetchingReviews;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && token && reviews) checkReviews(); });
+
+const unread = (store) => (reviews?.reviews || []).filter((r) => r.fresh && (!store || r.store === store)).length;
+function badges() {
+  const n = unread();
+  const nav = document.querySelector('[data-go="reviews"]');
+  nav.querySelector('.badge')?.remove();
+  if (n) nav.append(el('b', { class: 'badge', 'aria-label': `${n} new` }, n > 99 ? '99+' : String(n)));
+  $('menu').classList.toggle('dot', n > 0);
+  $('menu').setAttribute('aria-label', n ? `Menu, ${n} new reviews` : 'Menu');
+  document.title = `${n ? `(${n}) ` : ''}${VIEWS[view]} · DayHive control`;
+}
+// What is on screen now counts as read.
+function markRead(list) {
+  const now = list.filter((r) => r.fresh);
+  if (!now.length) return;
+  for (const r of now) { shownNew.add(rkey(r)); r.fresh = false; }
+  badges();
+  api({ action: 'reviews-seen', seen: now.map((r) => ({ store: r.store, id: r.id, date: r.date })) })
+    .catch(() => { for (const r of now) r.fresh = true; badges(); });
+}
+
+function matches(r, skip) {
+  if (skip !== 'store' && rf.store !== 'all' && r.store !== rf.store) return false;
+  if (skip !== 'status') {
+    const isNew = r.fresh || shownNew.has(rkey(r));
+    if (rf.status === 'new' && !isNew) return false;
+    if (rf.status === 'open' && (r.reply || !r.canReply)) return false;
+    if (rf.status === 'replied' && !r.reply) return false;
+    if (rf.status === 'rating' && !r.rateOnly) return false;
+  }
+  if (rf.stars && String(r.rating) !== rf.stars) return false;
+  if (rf.q) {
+    const q = rf.q.toLowerCase();
+    if (![r.title, r.text, r.author, r.reply?.text, r.where, r.version, r.device].some((v) => (v || '').toLowerCase().includes(q))) return false;
+  }
+  return true;
+}
+const ORDER = {
+  new: (a, b) => stamp(b.date) - stamp(a.date), old: (a, b) => stamp(a.date) - stamp(b.date),
+  low: (a, b) => a.rating - b.rating || stamp(b.date) - stamp(a.date), high: (a, b) => b.rating - a.rating || stamp(b.date) - stamp(a.date),
+};
+
+function drawReviews(box) {
+  if (!reviews) {
+    if (!box.childElementCount) box.replaceChildren(el('h1', {}, 'Reviews'), ...[1, 2, 3].map(() => el('div', { class: 'ghostrow' })));
+    checkReviews();
+    return;
   }
   if (view !== 'reviews') return;
   const all = reviews.reviews;
-  const groups = {
-    open: ['Needs a reply', all.filter((r) => !r.reply)],
-    play: ['Google Play', all.filter((r) => r.store === 'play')],
-    apple: ['App Store', all.filter((r) => r.store === 'apple')],
-    all: ['All', all],
-  };
+  const chip = (group, id, label, count, fresh) => el('button', {
+    'aria-pressed': String(rf[group] === id),
+    onclick: () => { rf[group] = id; writing = ''; drawReviews(box); },
+  }, `${label} (${count})`, fresh ? el('b', { class: 'badge', 'aria-label': `${fresh} new` }, String(fresh)) : null);
+  const inStore = all.filter((r) => matches(r, 'store')), inStatus = all.filter((r) => matches(r, 'status'));
+  const count = (list, f) => list.filter(f).length;
+  const stores = [['all', 'All stores', () => true], ['play', 'Google Play', (r) => r.store === 'play'], ['apple', 'App Store', (r) => r.store === 'apple']]
+    .map(([id, label, f]) => chip('store', id, label, count(inStore, f), id === 'all' ? 0 : count(all, (r) => r.store === id && (r.fresh || shownNew.has(rkey(r))))));
+  const statuses = [
+    ['all', 'Everything', () => true],
+    ['new', 'New', (r) => r.fresh || shownNew.has(rkey(r))],
+    ['open', 'Needs a reply', (r) => !r.reply && r.canReply],
+    ['replied', 'Replied', (r) => !!r.reply],
+    ['rating', 'Stars only', (r) => r.rateOnly],
+  ].map(([id, label, f]) => chip('status', id, label, count(inStatus, f), 0));
+  const stars = el('select', { 'aria-label': 'Stars', onchange: (e) => { rf.stars = e.target.value; drawReviews(box); } },
+    ...[['', 'All stars'], ...[5, 4, 3, 2, 1].map((s) => [String(s), `${'★'.repeat(s)} ${s} star${s > 1 ? 's' : ''}`])].map(([v, t]) => el('option', { value: v, selected: rf.stars === v }, t)));
+  const sort = el('select', { 'aria-label': 'Sort', onchange: (e) => { rf.sort = e.target.value; drawReviews(box); } },
+    ...[['new', 'Newest first'], ['old', 'Oldest first'], ['low', 'Fewest stars first'], ['high', 'Most stars first']].map(([v, t]) => el('option', { value: v, selected: rf.sort === v }, t)));
+  const search = el('input', { type: 'search', placeholder: 'Search reviews and replies', value: rf.q, 'aria-label': 'Search reviews' });
+  search.addEventListener('input', () => { rf.q = search.value.trim(); drawList(); });
+  const listBox = el('div');
+  const shown = () => all.filter((r) => matches(r)).sort(ORDER[rf.sort]);
+  function drawList() {
+    const list = shown();
+    fill(listBox, list.length ? el('ul', { class: 'reviews' }, ...list.map((r) => reviewCard(r, box)))
+      : el('p', { class: 'empty' }, rf.status === 'open' && !rf.q ? 'Every review has a reply.' : 'No reviews match.'));
+    markRead(list);
+  }
   const trouble = Object.entries(reviews.problems || {}).map(([store, why]) =>
-    why === 'not connected' ? `${STORE_NAME[store]} is not connected yet.` : `${STORE_NAME[store]} could not be read (${why}).`);
-  const shown = groups[rtab][1];
-  fill(box, el('h1', {}, 'Reviews'),
-    el('p', { class: 'soft' }, 'Replies show publicly on the store under the review. Google shares only reviews with text from the last week.'),
+    store === 'playFiles' ? `Older Google Play reviews could not be read (${why}); this week's are shown.`
+      : why === 'not connected' ? `${STORE_NAME[store]} is not connected yet.` : `${STORE_NAME[store]} could not be read (${why}).`);
+  const avg = (store) => { const l = all.filter((r) => r.store === store && r.rating); return l.length ? (l.reduce((a, r) => a + r.rating, 0) / l.length).toFixed(1) : '–'; };
+  fill(box,
+    el('div', { class: 'rhead' }, el('h1', {}, 'Reviews'), el('button', { class: 'ghost', onclick: () => editTemplates(box) }, 'Reply templates')),
+    el('p', { class: 'soft' }, `Google Play ${avg('play')} ★ from ${count(all, (r) => r.store === 'play')} · App Store ${avg('apple')} ★ from ${count(all, (r) => r.store === 'apple')}. Replies show publicly under the review. Google's older reviews and stars-only ratings can be up to a day late; Apple lists written reviews only.`),
     trouble.length ? el('p', { class: 'note bad' }, trouble.join(' ')) : null,
-    el('div', { class: 'tabs' }, ...Object.entries(groups).map(([id, [label, list]]) =>
-      el('button', { 'aria-pressed': String(rtab === id), onclick: () => { rtab = id; writing = ''; drawReviews(box); } }, `${label} (${list.length})`))),
-    shown.length ? el('ul', { class: 'reviews' }, ...shown.map((r) => reviewCard(r, box)))
-      : el('p', { class: 'empty' }, rtab === 'open' ? 'Every review has a reply.' : 'No reviews here yet.'));
+    el('div', { class: 'tabs', role: 'group', 'aria-label': 'Store' }, ...stores),
+    el('div', { class: 'tabs', role: 'group', 'aria-label': 'Status' }, ...statuses),
+    el('div', { class: 'rtools' }, el('label', { class: 'search' }, icon('M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M16 16l4.5 4.5'), search), stars, sort),
+    listBox);
+  drawList();
 }
+
+// {name}: the reviewer's first name, or nothing when the store gives none.
+function fillTemplate(t, r) {
+  const generic = /^(A Google Play user|An App Store user)$/.test(r.author);
+  const name = generic ? '' : (r.author || '').trim().split(/\s+/)[0];
+  return t.text.replace(/\s*\{name\}/g, name ? ` ${name}` : '').replace(/^\s+/, '');
+}
+function suggest(r) {
+  const list = reviews.templates || [];
+  // Play gives the reviewer's language (ar, ar_AE); the App Store gives a country, so only the words count there.
+  const ar = arabic(r.text) || arabic(r.title) || (r.store === 'play' && /^ar([_-]|$)/i.test(r.where));
+  const mood = r.rating >= 5 ? 'happy' : r.rating === 4 ? 'mixed' : 'unhappy';
+  const same = list.filter((t) => arabic(t.text) === ar);
+  return same.find((t) => t.use === mood) || same.find((t) => t.use === 'any') || same[0] || list.find((t) => t.use === mood) || list[0];
+}
+
 function reviewCard(r, box) {
-  const key = `${r.store}:${r.id}`;
+  const key = rkey(r);
   const stars = el('span', { class: 'stars', role: 'img', 'aria-label': `${r.rating} of 5 stars` }, '★'.repeat(r.rating) + '☆'.repeat(Math.max(0, 5 - r.rating)));
-  const meta = [r.author, r.date ? date(r.date) : '', r.where, r.version ? `version ${r.version}` : ''].filter(Boolean).join(' · ');
+  const meta = [r.author, r.date ? date(r.date) : '', r.where, r.version ? `version ${r.version}` : '', r.device].filter(Boolean).join(' · ');
   const answer = r.reply ? el('div', { class: 'answer' }, el('small', {}, `Your reply · ${STATE_NAME[r.reply.state] || 'Sent'}${r.reply.date ? ` · ${date(r.reply.date)}` : ''}`), el('span', { dir: 'auto' }, r.reply.text)) : null;
-  let action;
+  let action = null;
   if (writing === key) {
     const limit = LIMIT[r.store];
-    const box2 = el('textarea', { dir: 'auto', maxLength: limit, 'aria-label': 'Your reply', value: r.reply?.text || '' });
+    const text = el('textarea', { dir: 'auto', 'aria-label': 'Your reply', value: draft });
     const count = el('span', { class: 'count' });
     const send = el('button', {}, r.reply ? 'Replace the reply' : 'Post the reply');
-    const tally = () => { count.textContent = `${box2.value.trim().length} / ${limit}`; send.disabled = !box2.value.trim(); };
-    box2.addEventListener('input', tally); tally();
+    const tally = () => {
+      draft = text.value; const n = text.value.trim().length;
+      count.textContent = `${n} / ${limit}`; count.classList.toggle('over', n > limit); send.disabled = !n || n > limit;
+    };
+    text.addEventListener('input', tally); tally();
+    const picks = (reviews.templates || []).map((t) => el('button', {
+      type: 'button', class: 'ghost', title: t.text,
+      onclick: () => { text.value = fillTemplate(t, r); tally(); text.focus(); },
+    }, t.title));
     send.addEventListener('click', () => busy(async () => {
-      const text = box2.value.trim();
-      await api({ action: 'review-reply', store: r.store, id: r.id, text });
-      r.reply = { text, date: new Date().toISOString(), state: r.store === 'apple' ? 'PENDING_PUBLISH' : 'PUBLISHED' };
-      writing = ''; drawReviews(box);
+      const said = text.value.trim();
+      await api({ action: 'review-reply', store: r.store, id: r.id, text: said });
+      r.reply = { text: said, date: new Date().toISOString(), state: r.store === 'apple' ? 'PENDING_PUBLISH' : 'PUBLISHED' };
+      writing = ''; draft = ''; drawReviews(box);
       toast(r.store === 'apple' ? 'Reply sent. Apple publishes it after a short check.' : 'Reply posted on Google Play');
     }));
-    action = el('div', { class: 'write' }, box2, el('div', { class: 'acts' }, count,
-      el('button', { class: 'ghost', onclick: () => { writing = ''; drawReviews(box); } }, 'Cancel'), send));
-    setTimeout(() => box2.focus(), 0);
+    action = el('div', { class: 'write' },
+      picks.length ? el('div', { class: 'opts', role: 'group', 'aria-label': 'Templates' }, ...picks) : null,
+      text, el('div', { class: 'acts' }, count,
+        el('button', { class: 'ghost', onclick: () => { writing = ''; draft = ''; drawReviews(box); } }, 'Cancel'), send));
+    setTimeout(() => { text.focus(); text.setSelectionRange(text.value.length, text.value.length); }, 0);
+  } else if (r.canReply) {
+    action = el('div', { class: 'acts' }, el('button', {
+      class: r.reply ? 'ghost' : '',
+      onclick: () => {
+        writing = key;
+        const t = suggest(r);
+        draft = r.reply?.text || (t ? fillTemplate(t, r) : '');
+        drawReviews(box);
+      },
+    }, r.reply ? 'Edit the reply' : 'Reply'));
   } else {
-    action = el('div', { class: 'acts' }, el('button', { class: r.reply ? 'ghost' : '', onclick: () => { writing = key; drawReviews(box); } }, r.reply ? 'Edit the reply' : 'Reply'));
+    action = el('p', { class: 'soft small' }, 'Stars only, no text. Google takes replies only to reviews with text.');
   }
-  return el('li', { class: 'review' },
-    el('div', { class: 'top' }, el('span', { class: 'pill' }, STORE_NAME[r.store]), stars),
+  return el('li', { class: `review${r.fresh || shownNew.has(key) ? ' fresh' : ''}` },
+    el('div', { class: 'top' }, el('span', { class: 'pill' }, STORE_NAME[r.store]), stars,
+      r.fresh || shownNew.has(key) ? el('span', { class: 'pill new' }, 'New') : null,
+      r.reply ? el('span', { class: 'pill done' }, 'Replied') : null),
     el('div', { class: 'meta', dir: 'auto' }, meta),
     r.title ? el('b', { dir: 'auto' }, r.title) : null,
     r.text ? el('p', { class: 'said', dir: 'auto' }, r.text) : null,
     answer, action);
+}
+
+// Reply templates: change, add, remove; saved on the server, so every device has the same ones.
+function editTemplates(box) {
+  let list = (reviews.templates || []).map((t) => ({ ...t }));
+  const draw = () => fill($('pbody'),
+    el('div', { class: 'line head' }, el('div', {}, el('h2', { id: 'pname' }, 'Reply templates'),
+      el('small', {}, 'Tap one when replying; it fills the box and you can still change it. {name} becomes the reviewer\'s first name. Google allows 350 characters.')),
+    el('button', { class: 'x', 'aria-label': 'Close', onclick: () => $('person').close() }, '✕')),
+    ...list.map((t, i) => {
+      const title = el('input', { value: t.title, maxLength: 60, 'aria-label': 'Name', oninput: (e) => (t.title = e.target.value) });
+      const text = el('textarea', { dir: 'auto', value: t.text, 'aria-label': 'Text' });
+      const n = el('small', { class: 'count' });
+      const tally = () => { t.text = text.value; const k = text.value.replace(/\s*\{name\}/g, ' Sara').trim().length; n.textContent = `${k} characters${k > 350 ? ': too long for Google Play' : ''}`; n.classList.toggle('over', k > 350); };
+      text.addEventListener('input', tally); tally();
+      const use = el('select', { 'aria-label': 'Suggest for', onchange: (e) => (t.use = e.target.value) },
+        ...Object.entries(USE_NAME).map(([v, label]) => el('option', { value: v, selected: t.use === v }, `Suggest for: ${label}`)));
+      return el('div', { class: 'tpl' }, title, text, el('div', { class: 'acts' }, n, use,
+        el('button', { class: 'ghost', type: 'button', onclick: () => { list.splice(i, 1); draw(); } }, 'Remove')));
+    }),
+    el('button', { class: 'ghost', onclick: () => { list.push({ title: 'New template', text: 'Hi {name}, thank you for your review!', use: 'any' }); draw(); } }, 'Add a template'),
+    el('button', { onclick: () => busy(async () => {
+      const saved = await api({ action: 'review-templates', templates: list });
+      reviews.templates = saved.templates; $('person').close(); toast('Templates saved'); drawReviews(box);
+    }) }, 'Save templates'));
+  draw();
+  $('person').showModal(); $('person').scrollTop = 0;
 }
 
 sessionStorage.removeItem('dh-admin');
