@@ -102,6 +102,7 @@ function ago(time) {
 const left = (p) => (p.trialEnds ? (Date.parse(p.trialEnds) - Date.now()) / DAY : null);
 const blocked = (p) => stamp(p.blockedUntil) > Date.now();
 const active = (p) => Math.max(stamp(p.lastSeen), stamp(p.lastSignIn));
+const FOUND = { tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube', facebook: 'Facebook', friend: 'A friend or family', store: 'Searching the store', other: 'Somewhere else' };
 const title = (p) => p.name.trim() || p.email.split('@')[0] || 'No name';
 const since = (time, days) => time > Date.now() - days * DAY;
 const uses = (p, name) => p.platforms.some((x) => x.toLowerCase().startsWith(name));
@@ -381,7 +382,9 @@ function drawPerson() {
       el('button', { class: 'ghost', onclick: () => askFree([p.id]) }, 'Other amount or exact date')),
     el('dl', {}, ...fact('Phone', p.phone || 'Not given'), ...fact('Joined', date(p.joined)), ...fact('Last active', ago(active(p))),
       ...fact('Last sign-in', ago(stamp(p.lastSignIn))), ...fact('Devices', p.devices ? `${p.devices}${devices ? ` (${devices})` : ''}` : 'None yet'),
-      ...fact('E-mail', p.confirmed ? 'Confirmed' : 'Not confirmed yet')),
+      ...fact('E-mail', p.confirmed ? 'Confirmed' : 'Not confirmed yet'),
+      ...fact('Heard of us', FOUND[p.foundVia] || 'Not asked'),
+      ...(p.source && p.source !== 'google-play' ? fact('Install link', p.source) : [])),
     el('div', { class: 'acts' },
       el('button', { class: 'ghost', onclick: () => askReset([p.id]) }, 'Send password reset'),
       mine ? null : el('button', { class: 'ghost', onclick: () => askBlock([p.id], blocked(p)) }, blocked(p) ? 'Unblock this person' : 'Block this person'),
