@@ -187,7 +187,7 @@ function show(step) {
   $('signin').hidden = step !== 'signin'; $('second').hidden = step !== 'second';
 }
 function leave(text, calm) {
-  token = refresh = pending = factor = openId = ''; expires = 0; people = []; picked.clear(); chosen = {}; world = null;
+  token = refresh = pending = factor = openId = ''; expires = 0; people = []; picked.clear(); chosen = {}; world = null; reviews = null;
   localStorage.removeItem(STORE); sessionStorage.removeItem(STORE);
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
   document.body.append($('toast'));
@@ -282,7 +282,7 @@ async function load() {
   draw();
   if (openId && $('person').open) { if (people.some((p) => p.id === openId)) drawPerson(); else $('person').close(); }
   payments(); // the list does not wait for these
-  if (view !== 'users') { world = null; drawView(); }
+  if (view !== 'users') { world = null; reviews = null; drawView(); }
 }
 async function payments() {
   const ids = people.filter((p) => p.lastSignIn).map((p) => p.id);
@@ -486,7 +486,7 @@ $('bulk').addEventListener('click', (e) => {
 });
 
 /* ---------- the side menu and its pages ---------- */
-const VIEWS = { users: 'Users', stats: 'Statistics', plan: 'Posting plan' };
+const VIEWS = { users: 'Users', stats: 'Statistics', reviews: 'Reviews', plan: 'Posting plan' };
 let view = 'users', world = null, tab = 'next';
 const small = matchMedia('(max-width: 900px)');
 function menu(open) { $('app').classList.toggle('shut', !open); $('menu').setAttribute('aria-expanded', String(open)); }
@@ -508,6 +508,7 @@ function openView() {
 addEventListener('hashchange', openView);
 async function drawView() {
   const box = $(`view-${view}`), now = view;
+  if (view === 'reviews') return drawReviews(box);
   if (!world) {
     if (!box.childElementCount) box.replaceChildren(el('h1', {}, VIEWS[view]), ...[1, 2, 3].map(() => el('div', { class: 'ghostrow' })));
     try { world = await api({ action: 'content' }); } catch (e) {
@@ -607,6 +608,73 @@ function drawPost(p) {
   $('person').showModal(); $('person').scrollTop = 0;
 }
 $('person').addEventListener('close', () => { openId = ''; $('pbody').replaceChildren(); document.body.append($('toast')); });
+
+/* ---------- store reviews ----------
+   Read from Google Play and the App Store by the server; a reply is posted there and shows publicly on the store. */
+let reviews = null, rtab = 'open', writing = '';
+const LIMIT = { play: 350, apple: 5970 };
+const STORE_NAME = { play: 'Google Play', apple: 'App Store' };
+const STATE_NAME = { PUBLISHED: 'Published', PENDING_PUBLISH: 'Waiting for Apple to publish it' };
+async function drawReviews(box) {
+  if (!reviews) {
+    if (!box.childElementCount) box.replaceChildren(el('h1', {}, 'Reviews'), ...[1, 2, 3].map(() => el('div', { class: 'ghostrow' })));
+    try { reviews = await api({ action: 'reviews' }); } catch (e) {
+      if (e.status === 401) return leave(e.why || 'Please sign in again.');
+      return box.replaceChildren(el('h1', {}, 'Reviews'), el('p', { class: 'empty' }, 'Reviews could not be loaded. Press Refresh to try again.'));
+    }
+  }
+  if (view !== 'reviews') return;
+  const all = reviews.reviews;
+  const groups = {
+    open: ['Needs a reply', all.filter((r) => !r.reply)],
+    play: ['Google Play', all.filter((r) => r.store === 'play')],
+    apple: ['App Store', all.filter((r) => r.store === 'apple')],
+    all: ['All', all],
+  };
+  const trouble = Object.entries(reviews.problems || {}).map(([store, why]) =>
+    why === 'not connected' ? `${STORE_NAME[store]} is not connected yet.` : `${STORE_NAME[store]} could not be read (${why}).`);
+  const shown = groups[rtab][1];
+  fill(box, el('h1', {}, 'Reviews'),
+    el('p', { class: 'soft' }, 'Replies show publicly on the store under the review. Google shares only reviews with text from the last week.'),
+    trouble.length ? el('p', { class: 'note bad' }, trouble.join(' ')) : null,
+    el('div', { class: 'tabs' }, ...Object.entries(groups).map(([id, [label, list]]) =>
+      el('button', { 'aria-pressed': String(rtab === id), onclick: () => { rtab = id; writing = ''; drawReviews(box); } }, `${label} (${list.length})`))),
+    shown.length ? el('ul', { class: 'reviews' }, ...shown.map((r) => reviewCard(r, box)))
+      : el('p', { class: 'empty' }, rtab === 'open' ? 'Every review has a reply.' : 'No reviews here yet.'));
+}
+function reviewCard(r, box) {
+  const key = `${r.store}:${r.id}`;
+  const stars = el('span', { class: 'stars', role: 'img', 'aria-label': `${r.rating} of 5 stars` }, '★'.repeat(r.rating) + '☆'.repeat(Math.max(0, 5 - r.rating)));
+  const meta = [r.author, r.date ? date(r.date) : '', r.where, r.version ? `version ${r.version}` : ''].filter(Boolean).join(' · ');
+  const answer = r.reply ? el('div', { class: 'answer' }, el('small', {}, `Your reply · ${STATE_NAME[r.reply.state] || 'Sent'}${r.reply.date ? ` · ${date(r.reply.date)}` : ''}`), el('span', { dir: 'auto' }, r.reply.text)) : null;
+  let action;
+  if (writing === key) {
+    const limit = LIMIT[r.store];
+    const box2 = el('textarea', { dir: 'auto', maxLength: limit, 'aria-label': 'Your reply', value: r.reply?.text || '' });
+    const count = el('span', { class: 'count' });
+    const send = el('button', {}, r.reply ? 'Replace the reply' : 'Post the reply');
+    const tally = () => { count.textContent = `${box2.value.trim().length} / ${limit}`; send.disabled = !box2.value.trim(); };
+    box2.addEventListener('input', tally); tally();
+    send.addEventListener('click', () => busy(async () => {
+      const text = box2.value.trim();
+      await api({ action: 'review-reply', store: r.store, id: r.id, text });
+      r.reply = { text, date: new Date().toISOString(), state: r.store === 'apple' ? 'PENDING_PUBLISH' : 'PUBLISHED' };
+      writing = ''; drawReviews(box);
+      toast(r.store === 'apple' ? 'Reply sent. Apple publishes it after a short check.' : 'Reply posted on Google Play');
+    }));
+    action = el('div', { class: 'write' }, box2, el('div', { class: 'acts' }, count,
+      el('button', { class: 'ghost', onclick: () => { writing = ''; drawReviews(box); } }, 'Cancel'), send));
+    setTimeout(() => box2.focus(), 0);
+  } else {
+    action = el('div', { class: 'acts' }, el('button', { class: r.reply ? 'ghost' : '', onclick: () => { writing = key; drawReviews(box); } }, r.reply ? 'Edit the reply' : 'Reply'));
+  }
+  return el('li', { class: 'review' },
+    el('div', { class: 'top' }, el('span', { class: 'pill' }, STORE_NAME[r.store]), stars),
+    el('div', { class: 'meta', dir: 'auto' }, meta),
+    r.title ? el('b', { dir: 'auto' }, r.title) : null,
+    r.text ? el('p', { class: 'said', dir: 'auto' }, r.text) : null,
+    answer, action);
+}
 
 sessionStorage.removeItem('dh-admin');
 menu(!small.matches);

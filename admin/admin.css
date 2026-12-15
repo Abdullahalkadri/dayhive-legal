@@ -227,7 +227,8 @@ a { color: var(--p); }
 .more { display: inline-block; margin-top: 18px; font-weight: 600; }
 
 /* posting plan */
-.tabs { display: flex; gap: 8px; margin: 20px 0 14px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 14px; }
+.tabs button { white-space: nowrap; }
 .tabs button { background: var(--card); color: var(--ink); border-radius: 99px; min-height: 42px; }
 .tabs button[aria-pressed=true] { background: var(--p); color: var(--onp); }
 .posts { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
@@ -266,3 +267,19 @@ a { color: var(--p); }
 .row.gift.on { box-shadow: inset 5px 0 0 #e6b422, 0 0 0 2px var(--p); }
 .pill.gift { background: #ffe9ad; color: #5a3d00; }
 button.premium { background: linear-gradient(100deg, #ffe08a, #ffd15c); color: #3b2800; }
+
+/* store reviews */
+.reviews { list-style: none; padding: 0; display: grid; gap: 12px; }
+.review { background: var(--card); border-radius: 20px; padding: 18px; display: grid; gap: 8px; box-shadow: 0 1px 2px rgba(40, 36, 110, .07); }
+.review .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.review .top .pill { justify-self: start; }
+.review .stars { color: #d97706; letter-spacing: 2px; font-size: 18px; }
+.review .meta { color: var(--soft); font-size: 13px; }
+.review .said { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review .answer { background: var(--tint); border-radius: 14px; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review .answer small { display: block; color: var(--soft); font-size: 12px; margin-bottom: 4px; white-space: normal; }
+.review .write { display: grid; gap: 8px; }
+.review textarea { width: 100%; min-height: 120px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); font: inherit; resize: vertical; }
+.review .acts { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.review .acts .count { margin-inline-end: auto; color: var(--soft); font-size: 13px; }
+.note.bad { color: var(--bad); background: var(--badbg); border-radius: 12px; padding: 10px 14px; margin-top: 12px; }
