@@ -643,7 +643,6 @@ function drawStats(box) {
       col.append(tower);
       return col;
     })), el('div', { class: 'days', 'aria-hidden': 'true' }, ...daily.map((x, i) => el('span', {}, (daily.length - 1 - i) % 3 ? '' : shortDay(x.d))))) : null;
-  if (stacked) stacked.classList.add('wide');
 
   const store = (name, cls, data, info, late) => el('article', { class: `store ${cls}` },
     el('div', { class: 'chead' }, el('h3', {}, name), el('span', { class: 'rating' }, info?.rating ? `★ ${Number(info.rating).toFixed(1)}` : 'No ratings yet')),
@@ -655,12 +654,13 @@ function drawStats(box) {
     store('App Store', 'as', apple, r.apple, 'Apple shares these a day or two late.'))) : null;
 
   const watched = best.length ? panel('Most watched videos', 'All platforms together', legend(STACK.filter((k) => platforms.includes(k))),
-    el('ol', { class: 'topvids' }, ...best.map((v) => {
-      const total = seen(v), first = seen(best[0]) || 1, split = el('div', { class: 'split', style: `width:${Math.max(6, (total / first) * 100)}%` });
+    el('ol', { class: 'topvids' }, ...best.map((v, rank) => {
+      const total = seen(v), first = seen(best[0]) || 1, split = el('div', { class: 'split', role: 'img', 'aria-label': STACK.filter((k) => v[k]?.v).map((k) => `${SOCIAL[k]} ${n(v[k].v)}`).join(', '), style: `width:${Math.max(8, (total / first) * 100)}%` });
       for (const k of STACK) if (v[k]?.v) { const seg = el('i', { title: `${SOCIAL[k]}: ${n(v[k].v)}` }); seg.style.cssText = `flex:${v[k].v};background:${BRAND[k]}`; split.append(seg); }
-      return el('li', {}, el('img', { src: `${world.media}/thumbs/${v.id}.jpg`, alt: '', loading: 'lazy', width: 44, height: 64 }),
-        el('div', {}, el('span', { class: 'vname', dir: 'auto' }, `${v.n}. ${v.name}`), split), el('b', {}, short(total)));
+      return el('li', {}, el('div', { class: 'thumb' }, el('img', { src: `${world.media}/thumbs/${v.id}.jpg`, alt: '', loading: 'lazy', width: 135, height: 240 }), el('span', { class: 'rank' }, String(rank + 1))),
+        el('span', { class: 'vname', dir: 'auto', title: `${v.n}. ${v.name}` }, `${v.n}. ${v.name}`), el('b', {}, `${short(total)} views`), split);
     }))) : null;
+  if (watched) watched.classList.add('wide');
 
   const deviceRows = [['Android', 'android', '#16a34a'], ['iPhone', 'ios', '#6366f1'], ['Windows', 'windows', '#0284c7']].map(([name, id, c]) => [name, people.filter((p) => uses(p, id)).length, c]).sort((a, b) => b[1] - a[1]);
   const most = Math.max(1, ...deviceRows.map((d) => d[1]));
@@ -668,7 +668,7 @@ function drawStats(box) {
     el('div', {}, el('span', {}, name), el('div', { class: 'track' }, el('i', { style: `width:${Math.max(count ? 3 : 0, (count / most) * 100)}%;background:${c}` })), el('b', {}, n(count))))));
 
   fill(box, el('h1', {}, 'Statistics'), status, kpis, platformCards,
-    el('div', { class: 'grid' }, stacked, stores, panel('New users each week', 'Each bar is a week, starting on Monday', ...bars(weeks, 1, 'grape')), devices, watched),
+    el('div', { class: 'grid' }, watched, stores, panel('New users each week', 'Each bar is a week, starting on Monday', ...bars(weeks, 1, 'grape')), devices, stacked),
     el('a', { class: 'more', href: 'https://claude.ai/artifact/UPHwJVc2qteChJKhaJMJTq', target: '_blank', rel: 'noopener noreferrer' }, 'Open the detailed statistics page ↗'));
 }
 
