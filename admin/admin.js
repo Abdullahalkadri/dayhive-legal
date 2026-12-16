@@ -518,32 +518,76 @@ async function drawView() {
     }
   }
   if (now !== view) return;
-  if (view === 'stats') drawStats(box); else if (view === 'plan') drawPlan(box);
+  if (view === 'stats') { drawStats(box); if (reportAge() > 2 * 60000) refreshStats(); } else if (view === 'plan') drawPlan(box);
 }
 
 /* ---------- statistics ---------- */
 const n = (v) => (v === null || v === undefined ? '–' : Number(v).toLocaleString('en'));
+const short = (v) => (v === null || v === undefined ? '–' : new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(v));
 const sum = (list, f) => list.reduce((a, x) => a + (f(x) || 0), 0);
 const shortDay = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-// rows: [label, value, full text]; every bar carries its own number, so no axis is needed.
-function bars(rows, every = 1) {
-  const top = Math.max(1, ...rows.map((r) => r[1]));
-  return [el('div', { class: 'bars', role: 'img', 'aria-label': rows.map((r) => r[2]).join('; ') }, ...rows.map(([, value, text]) => {
+const agoMs = (ms) => (ms < 60000 ? 'just now' : ms < 3600000 ? `${Math.round(ms / 60000)} min ago` : ms < 86400000 ? `${Math.round(ms / 3600000)} h ago` : `${Math.round(ms / 86400000)} days ago`);
+const SVG = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs = {}, ...kids) { const node = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v); node.append(...kids); return node; }
+// A small trend line for the number tiles: the shape only, the number above it says the value.
+function spark(values) {
+  if (values.length < 2) return null;
+  const top = Math.max(1, ...values), w = 120, h = 34, x = (i) => (i / (values.length - 1)) * w, y = (v) => h - 3 - (v / top) * (h - 8);
+  const line = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  return svg('svg', { class: 'spark', viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+    svg('polygon', { points: `0,${h} ${line} ${w},${h}` }), svg('polyline', { points: line }),
+    svg('circle', { cx: x(values.length - 1), cy: y(values.at(-1)), r: 3.2 }));
+}
+// rows: [label, value, full text]; the highest and the newest bar carry their number, every bar its tooltip.
+function bars(rows, every = 1, tone = '') {
+  const top = Math.max(1, ...rows.map((r) => r[1])), peak = rows.findIndex((r) => r[1] === top);
+  return [el('div', { class: `bars ${tone}`, role: 'img', 'aria-label': rows.map((r) => r[2]).join('; ') }, ...rows.map(([, value, text], i) => {
     const bar = el('i');
-    bar.style.height = `${(value / top) * 82}%`;
-    return el('div', { title: text }, value ? n(value) : '', bar);
+    bar.style.height = `${Math.max(value ? 3 : 0, (value / top) * 82)}%`;
+    return el('div', { title: text }, value && (i === peak || i === rows.length - 1) ? short(value) : '', bar);
   })), el('div', { class: 'days', 'aria-hidden': 'true' }, ...rows.map(([label], i) => el('span', {}, (rows.length - 1 - i) % every ? '' : label)))];
 }
 const table = (head, rows) => el('table', {}, el('thead', {}, el('tr', {}, ...head.map((h) => el('th', {}, h)))), el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', {}, c))))));
 const panel = (name, note, ...kids) => el('section', { class: 'panel' }, el('h2', {}, name), note ? el('p', { class: 'soft' }, note) : null, ...kids);
 const SOCIAL = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
+// Each platform keeps its own colour everywhere on this page; charts also name them, so colour is never the only key.
+// Stacked in this order so that neighbours differ in lightness as well as hue.
+const BRAND = { instagram: '#c13584', youtube: '#e0262f', tiktok: '#0d9488', facebook: '#1877f2' };
+const STACK = ['instagram', 'youtube', 'tiktok', 'facebook'];
+const GLYPH = { youtube: '▶', instagram: '◎', facebook: 'f', tiktok: '♪' };
+const legend = (keys) => el('div', { class: 'legend' }, ...keys.map((k) => el('span', {}, el('i', { style: `background:${BRAND[k]}` }), SOCIAL[k])));
+
+// The numbers are read again when Statistics opens and every 5 minutes while it stays open (the function itself
+// skips a read made less than 2 minutes ago, and a timer reads them every 15 minutes anyway).
+let statsBusy = false, statsNote = '';
+async function refreshStats() {
+  if (statsBusy || !token) return;
+  statsBusy = true;
+  if (view === 'stats' && world) drawStats($('view-stats'));
+  try {
+    const fresh = await api({ action: 'stats-refresh' });
+    const why = fresh.refresh?.reason;
+    world = fresh;
+    statsNote = why === 'not-connected' ? 'Automatic reading is not switched on yet, so these are the numbers from this morning.' : why === 'failed' ? 'The numbers could not be read again just now. These are the last ones.' : '';
+  } catch (e) {
+    statsBusy = false;
+    if (e.status === 401) return leave(e.why || 'Please sign in again.');
+    statsNote = 'The numbers could not be read again just now. These are the last ones.';
+  }
+  statsBusy = false;
+  if (view === 'stats' && world) drawStats($('view-stats'));
+}
+const reportAge = () => (world?.report ? Date.now() - Date.parse(world.report.createdAt) : Infinity);
+setInterval(() => {
+  if (view !== 'stats' || !world || document.hidden || $('app').hidden) return;
+  if (reportAge() > 5 * 60000) refreshStats(); else { const t = $('stats-age'); if (t && !statsBusy) t.textContent = `Updated ${agoMs(reportAge())}`; }
+}, 30000);
+
 function drawStats(box) {
-  const r = world.report, platforms = Object.entries(SOCIAL).filter(([k]) => r?.platforms?.[k]).map(([k, name]) => [name, r.platforms[k]]);
+  const r = world.report, days = world.days ?? [], platforms = Object.keys(SOCIAL).filter((k) => r?.platforms?.[k]);
   const play = r?.play?.daily ?? [], apple = r?.apple?.daily ?? [], checked = people.some((p) => p.paid !== undefined) || $('paynote').textContent;
-  // Every table goes from the highest number to the lowest.
-  const high = (i) => (a, b) => (b[i] || 0) - (a[i] || 0);
-  platforms.sort((a, b) => (b[1].viewsTotal || 0) - (a[1].viewsTotal || 0));
-  const fig = (value, label) => el('div', { class: 'fig' }, el('b', {}, value), label);
+  // Every list goes from the highest number to the lowest.
+  platforms.sort((a, b) => (r.platforms[b].viewsTotal || 0) - (r.platforms[a].viewsTotal || 0));
   const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map((back) => {
     const from = new Date(monday), to = new Date(monday);
@@ -551,23 +595,80 @@ function drawStats(box) {
     const count = people.filter((p) => stamp(p.joined) >= +from && stamp(p.joined) < +to).length;
     return [shortDay(from), count, `Week of ${shortDay(from)}: ${count} new`];
   });
-  const total = (d) => sum(Object.values(d.p), (x) => x?.[1]);
-  const views = world.days.slice(1).map((d, i) => { const gain = Math.max(0, total(d) - total(world.days[i])); return [shortDay(d.d), gain, `${shortDay(d.d)}: ${n(gain)} new views`]; }).slice(-14);
+  // New views per platform per day, from the totals kept each day (a day without a platform counts as none).
+  const gain = (k, i) => { const a = days[i]?.p?.[k]?.[1], b = days[i + 1]?.p?.[k]?.[1]; return a == null || b == null ? 0 : Math.max(0, b - a); };
+  const daily = days.slice(1).map((d, i) => ({ d: d.d, by: Object.fromEntries(STACK.map((k) => [k, gain(k, i)])) })).slice(-14);
+  const dayTotal = (x) => sum(STACK, (k) => x.by[k]);
+  const downloads = new Map();
+  for (const d of [...play, ...apple]) downloads.set(d.d, (downloads.get(d.d) ?? 0) + (d.n || 0));
+  const dl = [...downloads.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-14);
   const seen = (v) => sum(Object.keys(SOCIAL), (k) => v[k]?.v);
-  const best = [...(r?.videos ?? [])].sort((a, b) => seen(b) - seen(a)).slice(0, 5);
-  fill(box, el('h1', {}, 'Statistics'), el('p', { class: 'soft' }, r ? `Views and downloads were last read on ${new Date(r.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}. Users are live.` : 'Views and downloads are not available right now.'),
-    el('div', { class: 'figs' }, fig(n(people.length), 'Users'), fig(n(people.filter((p) => since(active(p), 7)).length), 'Active this week'),
-      fig(checked ? n(people.filter(pays).length) : '…', 'Paying'), fig(r ? n(sum(platforms, (p) => p[1].viewsTotal)) : '–', 'Video views'), fig(r ? n(sum(play, (d) => d.n) + sum(apple, (d) => d.n)) : '–', 'App downloads')),
-    el('div', { class: 'grid' },
-      platforms.length ? panel('Social media', '', table(['', 'Followers', 'Videos', 'Views'], platforms.map(([name, p]) => [name, n(p.followers), n(p.posts), n(p.viewsTotal)]))) : null,
-      r ? panel('App stores', [['Google Play', play], ['App Store', apple]].filter(([, d]) => d.length).map(([name, d]) => `${name} counted from ${shortDay(d[0].d)}`).join(', '), table(['', 'Downloads', 'Rating', 'Data until'], [
-        ['Google Play', sum(play, (d) => d.n), r.play?.rating ? String(r.play.rating) : 'None yet', r.play?.upTo ? shortDay(r.play.upTo) : '–'],
-        ['App Store', sum(apple, (d) => d.n), r.apple?.rating ? String(r.apple.rating) : 'None yet', r.apple?.upTo ? shortDay(r.apple.upTo) : '–'],
-      ].sort(high(1)).map(([name, count, ...rest]) => [name, n(count), ...rest]))) : null,
-      best.length ? panel('Most watched videos', '', table(['', 'Views'], best.map((v) => [`${v.n}. ${v.name}`, n(seen(v))]))) : null,
-      panel('Devices', 'Users who opened DayHive on each', table(['', 'Users'], [['Android', 'android'], ['iPhone', 'ios'], ['Windows', 'windows']].map(([name, id]) => [name, people.filter((p) => uses(p, id)).length]).sort(high(1)).map(([name, count]) => [name, n(count)]))),
-      panel('New users each week', 'Each bar is a week, starting on Monday', ...bars(weeks)),
-      views.length ? panel('New video views each day', 'All platforms together', ...bars(views, 3)) : null),
+  const best = [...(r?.videos ?? [])].sort((a, b) => seen(b) - seen(a)).slice(0, 6);
+  const views = sum(platforms, (k) => r.platforms[k].viewsTotal), activeNow = people.filter((p) => since(active(p), 7)).length;
+
+  const age = reportAge();
+  const status = el('div', { class: 'livebar' },
+    el('span', { class: `live ${statsBusy ? 'busy' : age < 20 * 60000 ? 'on' : ''}`, id: 'stats-age', role: 'status' },
+      statsBusy ? 'Reading the latest numbers…' : r ? `Updated ${agoMs(age)}` : 'Not read yet'),
+    el('button', { class: 'ghost slim', disabled: statsBusy, onclick: () => refreshStats() }, icon('M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z'), 'Read again'),
+    statsNote ? el('span', { class: 'soft' }, statsNote) : null);
+
+  const kpi = (tone, value, label, extra) => el('div', { class: `kpi ${tone}` }, el('span', {}, label), el('b', {}, value), extra ?? null);
+  const kpis = el('div', { class: 'kpis' },
+    kpi('k-users', n(people.length), 'Users', spark(weeks.map((w) => w[1]))),
+    kpi('k-active', n(activeNow), 'Active this week', el('small', {}, people.length ? `${Math.round((activeNow / people.length) * 100)}% of all users` : '')),
+    kpi('k-paying', checked ? n(people.filter(pays).length) : '…', 'Paying', el('small', {}, 'Test and gift plans left out')),
+    kpi('k-views', r ? short(views) : '–', 'Video views', spark(daily.map(dayTotal))),
+    kpi('k-downloads', r ? n(sum(play, (d) => d.n) + sum(apple, (d) => d.n)) : '–', 'App downloads', spark(dl.map((d) => d[1]))));
+
+  const platformCards = platforms.length ? el('div', { class: 'plats' }, ...platforms.map((k) => {
+    const p = r.platforms[k], share = views ? p.viewsTotal / views : 0, mine = daily.map((x) => [shortDay(x.d), x.by[k], `${shortDay(x.d)}: ${n(x.by[k])} new views on ${SOCIAL[k]}`]);
+    return el('article', { class: 'plat', style: `--b:${BRAND[k]}` },
+      el('div', { class: 'chead' }, el('i', { class: 'mark', 'aria-hidden': 'true' }, GLYPH[k]), el('h3', {}, SOCIAL[k]), el('span', { class: 'share' }, `${Math.round(share * 100)}% of views`)),
+      el('b', { class: 'big' }, n(p.viewsTotal)), el('span', { class: 'soft' }, 'views'),
+      el('div', { class: 'meter', role: 'img', 'aria-label': `${Math.round(share * 100)}% of all views` }, el('i', { style: `width:${Math.max(2, share * 100)}%` })),
+      el('dl', {}, el('div', {}, el('dt', {}, 'Followers'), el('dd', {}, n(p.followers))), el('div', {}, el('dt', {}, 'Videos'), el('dd', {}, n(p.posts))),
+        el('div', {}, el('dt', {}, '14 days'), el('dd', {}, n(sum(mine, (m) => m[1]))))),
+      mine.length ? el('div', { class: 'mini' }, ...bars(mine, 99, 'brand')) : null);
+  })) : null;
+
+  const top = Math.max(1, ...daily.map(dayTotal)), peak = daily.findIndex((x) => dayTotal(x) === top);
+  const stacked = daily.length ? panel('New video views each day', 'All platforms, the last 14 days', legend(STACK.filter((k) => platforms.includes(k))),
+    el('div', { class: 'stack', role: 'img', 'aria-label': daily.map((x) => `${shortDay(x.d)}: ${n(dayTotal(x))} new views`).join('; ') }, ...daily.map((x, i) => {
+      const t = dayTotal(x), col = el('div', { title: [`${shortDay(x.d)}: ${n(t)} new views`, ...STACK.filter((k) => x.by[k]).map((k) => `${SOCIAL[k]} ${n(x.by[k])}`)].join('\n') });
+      col.append(i === peak || i === daily.length - 1 ? el('small', {}, t ? short(t) : '') : el('small', {}, ''));
+      const tower = el('div', { class: 'tower' });
+      tower.style.height = `${(t / top) * 86}%`;
+      for (const k of [...STACK].reverse()) if (x.by[k]) { const seg = el('i'); seg.style.cssText = `flex:${x.by[k]};background:${BRAND[k]}`; tower.append(seg); }
+      col.append(tower);
+      return col;
+    })), el('div', { class: 'days', 'aria-hidden': 'true' }, ...daily.map((x, i) => el('span', {}, (daily.length - 1 - i) % 3 ? '' : shortDay(x.d))))) : null;
+  if (stacked) stacked.classList.add('wide');
+
+  const store = (name, cls, data, info, late) => el('article', { class: `store ${cls}` },
+    el('div', { class: 'chead' }, el('h3', {}, name), el('span', { class: 'rating' }, info?.rating ? `★ ${Number(info.rating).toFixed(1)}` : 'No ratings yet')),
+    el('b', { class: 'big' }, n(sum(data, (d) => d.n))), el('span', { class: 'soft' }, 'downloads'),
+    data.length ? el('div', { class: 'mini' }, ...bars(data.slice(-14).map((d) => [shortDay(d.d), d.n || 0, `${shortDay(d.d)}: ${n(d.n || 0)} downloads`]), 99, 'brand')) : null,
+    el('p', { class: 'soft fine' }, info?.upTo ? `Counted until ${shortDay(info.upTo)}. ${late}` : 'No numbers yet.'));
+  const stores = r ? el('section', { class: 'panel wide' }, el('h2', {}, 'App stores'), el('div', { class: 'stores' },
+    store('Google Play', 'gp', play, r.play, 'Google shares these 3 to 5 days late.'),
+    store('App Store', 'as', apple, r.apple, 'Apple shares these a day or two late.'))) : null;
+
+  const watched = best.length ? panel('Most watched videos', 'All platforms together', legend(STACK.filter((k) => platforms.includes(k))),
+    el('ol', { class: 'topvids' }, ...best.map((v) => {
+      const total = seen(v), first = seen(best[0]) || 1, split = el('div', { class: 'split', style: `width:${Math.max(6, (total / first) * 100)}%` });
+      for (const k of STACK) if (v[k]?.v) { const seg = el('i', { title: `${SOCIAL[k]}: ${n(v[k].v)}` }); seg.style.cssText = `flex:${v[k].v};background:${BRAND[k]}`; split.append(seg); }
+      return el('li', {}, el('img', { src: `${world.media}/thumbs/${v.id}.jpg`, alt: '', loading: 'lazy', width: 44, height: 64 }),
+        el('div', {}, el('span', { class: 'vname', dir: 'auto' }, `${v.n}. ${v.name}`), split), el('b', {}, short(total)));
+    }))) : null;
+
+  const deviceRows = [['Android', 'android', '#16a34a'], ['iPhone', 'ios', '#6366f1'], ['Windows', 'windows', '#0284c7']].map(([name, id, c]) => [name, people.filter((p) => uses(p, id)).length, c]).sort((a, b) => b[1] - a[1]);
+  const most = Math.max(1, ...deviceRows.map((d) => d[1]));
+  const devices = panel('Devices', 'Users who opened DayHive on each', el('div', { class: 'hbars' }, ...deviceRows.map(([name, count, c]) =>
+    el('div', {}, el('span', {}, name), el('div', { class: 'track' }, el('i', { style: `width:${Math.max(count ? 3 : 0, (count / most) * 100)}%;background:${c}` })), el('b', {}, n(count))))));
+
+  fill(box, el('h1', {}, 'Statistics'), status, kpis, platformCards,
+    el('div', { class: 'grid' }, stacked, stores, panel('New users each week', 'Each bar is a week, starting on Monday', ...bars(weeks, 1, 'grape')), devices, watched),
     el('a', { class: 'more', href: 'https://claude.ai/artifact/UPHwJVc2qteChJKhaJMJTq', target: '_blank', rel: 'noopener noreferrer' }, 'Open the detailed statistics page ↗'));
 }
 
