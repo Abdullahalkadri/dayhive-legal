@@ -667,8 +667,34 @@ function drawStats(box) {
   const devices = panel('Devices', 'Users who opened DayHive on each', el('div', { class: 'hbars' }, ...deviceRows.map(([name, count, c]) =>
     el('div', {}, el('span', {}, name), el('div', { class: 'track' }, el('i', { style: `width:${Math.max(count ? 3 : 0, (count / most) * 100)}%;background:${c}` })), el('b', {}, n(count))))));
 
+  // Where downloads come from: both stores' country counts (each store reports the country of the store account).
+  const STORE = [['play', 'Google Play', '#01875f'], ['apple', 'App Store', '#0a6cff']];
+  const named = (() => { try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; } })();
+  const lands = new Map();
+  for (const [id] of STORE) for (const [c, k] of Object.entries(r?.[id]?.countries ?? {})) {
+    const code = String(c).toUpperCase(), row = lands.get(code) ?? { code, play: 0, apple: 0 };
+    row[id] += Number(k) || 0; lands.set(code, row);
+  }
+  let landRows = [...lands.values()].filter((x) => x.play + x.apple).sort((a, b) => b.play + b.apple - (a.play + a.apple) || a.code.localeCompare(b.code));
+  if (landRows.length > 8) {
+    const rest = landRows.slice(7);
+    landRows = [...landRows.slice(0, 7), { code: '', other: rest.length, play: sum(rest, (x) => x.play), apple: sum(rest, (x) => x.apple) }];
+  }
+  const landTop = Math.max(1, ...landRows.map((x) => x.play + x.apple)), landAll = sum(landRows, (x) => x.play + x.apple);
+  const countries = r ? panel('Countries', 'Where the downloads come from, both stores', el('div', { class: 'legend' }, ...STORE.map(([, name, c]) => el('span', {}, el('i', { style: `background:${c}` }), name))),
+    landRows.length ? el('div', { class: 'lands' }, ...landRows.map((x) => {
+      const total = x.play + x.apple, name = x.code ? ({ AE: 'UAE', GB: 'UK', US: 'USA', SA: 'Saudi Arabia', MM: 'Myanmar' })[x.code] ?? named?.of(x.code) ?? x.code : `${x.other} other countries`;
+      const track = el('div', { class: 'track', role: 'img', 'aria-label': `${name}: ${STORE.filter(([id]) => x[id]).map(([id, s]) => `${s} ${x[id]}`).join(', ')}` });
+      const fillBar = el('div', { class: 'fill' }); fillBar.style.width = `${Math.max(4, (total / landTop) * 100)}%`;
+      for (const [id, s, c] of STORE) if (x[id]) { const seg = el('i', { title: `${s}: ${n(x[id])}` }); seg.style.cssText = `flex:${x[id]};background:${c}`; fillBar.append(seg); }
+      track.append(fillBar);
+      return el('div', {}, el('span', { class: 'flag', 'aria-hidden': 'true' }, x.code || '…'), el('span', { class: 'cname', title: name }, name), track,
+        el('b', {}, n(total)), el('small', {}, `${Math.round((total / landAll) * 100)}%`));
+    })) : el('p', { class: 'empty' }, 'No downloads counted yet.'),
+    el('p', { class: 'soft fine' }, 'The country of the person’s store account. Same delay as the store numbers.')) : null;
+
   fill(box, el('h1', {}, 'Statistics'), status, kpis, platformCards,
-    el('div', { class: 'grid' }, watched, stores, panel('New users each week', 'Each bar is a week, starting on Monday', ...bars(weeks, 1, 'grape')), devices, stacked),
+    el('div', { class: 'grid' }, watched, stores, panel('New users each week', 'Each bar is a week, starting on Monday', ...bars(weeks, 1, 'grape')), devices, stacked, countries),
     el('a', { class: 'more', href: 'https://claude.ai/artifact/UPHwJVc2qteChJKhaJMJTq', target: '_blank', rel: 'noopener noreferrer' }, 'Open the detailed statistics page ↗'));
 }
 

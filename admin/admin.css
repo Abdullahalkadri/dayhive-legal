@@ -283,6 +283,17 @@ button:disabled { opacity: .55; cursor: default; }
 .hbars .track { height: 14px; border-radius: 99px; background: var(--tint); overflow: hidden; }
 .hbars .track i { display: block; height: 100%; border-radius: 99px; }
 .hbars b { text-align: right; font-variant-numeric: tabular-nums; }
+.lands { display: grid; gap: 11px; margin-top: 16px; }
+.lands > div { display: grid; grid-template-columns: 30px minmax(0, 132px) 1fr 34px 38px; gap: 10px; align-items: center; }
+.lands .flag { display: grid; place-items: center; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #f59e0b, #ec4899); color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; }
+.lands .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lands .track { height: 14px; border-radius: 99px; background: var(--tint); overflow: hidden; }
+.lands .fill { display: flex; gap: 2px; height: 100%; }
+.lands .fill i { display: block; height: 100%; min-width: 3px; }
+.lands .fill i:first-child { border-radius: 99px 0 0 99px; } .lands .fill i:last-child { border-radius: 0 99px 99px 0; } .lands .fill i:only-child { border-radius: 99px; }
+.lands b { text-align: right; font-variant-numeric: tabular-nums; }
+.lands small { text-align: right; color: var(--soft, inherit); opacity: .75; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) { .lands > div { grid-template-columns: 24px minmax(0, 1fr) 1fr 30px; } .lands small { display: none; } }
 @media (prefers-color-scheme: dark) {
   .rating { color: #ffd86b; background: #3b2a06; }
   .kpi { box-shadow: none; }
