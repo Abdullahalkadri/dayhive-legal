@@ -532,7 +532,7 @@ button.small { min-height: 38px; padding: 6px 18px; border-radius: 99px; }
 
 /* ---------- follow-up e-mails ---------- */
 .mailhead { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0; }
-.mailhead button { flex: none; }
+.mailhead .acts2 { display: flex; gap: 8px; flex: none; }
 .mails { list-style: none; padding: 0; display: grid; gap: 8px; }
 .chips.three { grid-template-columns: repeat(3, 1fr); }
 #pbody .tpl label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
@@ -544,5 +544,6 @@ button.small { min-height: 38px; padding: 6px 18px; border-radius: 99px; }
   .task > .pill, .task > small { grid-column: 2; grid-row: 2; justify-self: start; }
   .task > button.x { grid-column: 3; grid-row: 1; }
   .mailhead { flex-direction: column; align-items: stretch; }
+  .mailhead .acts2 button { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .task .what b { transition: none; } }

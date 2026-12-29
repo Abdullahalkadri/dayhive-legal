@@ -1072,7 +1072,7 @@ function editTemplates(box) {
 }
 
 /* ---------- the owner's tasks ---------- */
-let tasks = null, postsLeft = [], fetchingTasks = null;
+let tasks = null, noPost = [], postsLeft = [], fetchingTasks = null;
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
 const dueTasks = () => (tasks || []).filter((t) => !t.doneAt && t.due && t.due <= today());
 const dayName = (d) => {
@@ -1086,7 +1086,7 @@ async function checkTasks() {
   const box = $('view-tasks');
   if (!tasks && !box.childElementCount) box.replaceChildren(el('h1', {}, 'Tasks'), ...[1, 2, 3].map(() => el('div', { class: 'ghostrow' })));
   fetchingTasks = (async () => {
-    try { tasks = (await api({ action: 'tasks' })).tasks; } catch (e) {
+    try { ({ tasks, skipped: noPost } = await api({ action: 'tasks' })); } catch (e) {
       if (e.status === 401) return leave(e.why || 'Please sign in again.');
       if (!tasks) box.replaceChildren(el('h1', {}, 'Tasks'), el('p', { class: 'empty' }, 'Your tasks could not be loaded. Press Refresh to try again.'));
       return;
@@ -1103,7 +1103,7 @@ async function checkTasks() {
   return fetchingTasks;
 }
 async function changeTask(body) {
-  try { tasks = (await api({ action: 'task', ...body })).tasks; return true; } catch (e) {
+  try { ({ tasks, skipped: noPost } = await api({ action: 'task', ...body })); return true; } catch (e) {
     if (e.status === 401) leave(e.why || 'Please sign in again.'); else toast(e.message, true);
     return false;
   } finally { badges(); }
@@ -1146,9 +1146,10 @@ function drawTasks(box) {
     if (ok) { name.value = ''; drawTasks(box); $('newtask').focus(); }
   });
   const group = (label, list, extra = []) => (list.length || extra.length ? el('section', { class: 'tgroup' }, el('h2', {}, label), el('ul', {}, ...extra, ...list.map((t) => taskRow(t, box)))) : null);
-  const posts = postsLeft.map((p) => el('li', { class: 'task auto' }, icon('M5 6h14v14H5zM5 10h14M9 3v4M15 3v4'), el('div', { class: 'what' },
+  const posts = postsLeft.filter((p) => !noPost.includes(p.id)).map((p) => el('li', { class: 'task auto' }, icon('M5 6h14v14H5zM5 10h14M9 3v4M15 3v4'), el('div', { class: 'what' },
     el('b', { dir: 'auto' }, `Post "${p.name}" on ${[!p.on.youtube && 'YouTube', !p.on.tiktok && 'TikTok'].filter(Boolean).join(' and ')}`),
-    el('p', { class: 'soft' }, 'Use the Telegram message. It leaves this list when you press the done buttons there.')), el('span', { class: 'pill warn' }, 'Now')));
+    el('p', { class: 'soft' }, 'Use the Telegram message. It leaves this list when you press the done buttons there, or ✕ if you will not post it.')), el('span', { class: 'pill warn' }, 'Now'),
+    el('button', { class: 'x', 'aria-label': `I will not post ${p.name}`, title: 'I will not post this', onclick: async () => { if (await changeTask({ do: 'skip', id: p.id })) drawTasks(box); } }, '✕')));
   fill(box, el('h1', {}, 'Tasks'),
     el('p', { class: 'soft' }, open.length + posts.length ? `${now + posts.length} to do now, ${open.length + posts.length} in all.` : 'Everything is done.'),
     add,
@@ -1176,13 +1177,17 @@ function drawMail(box) {
   const write = el('button', { onclick: () => writeMail(kind, to()) });
   const count = () => { const k = to().length; write.textContent = k ? `Write to ${many(k)}` : 'Nobody to write to'; write.disabled = !k || !mailReady; };
   count();
+  const words = kind === 'confirm' ? 7 : 14;
+  const test1 = el('button', { class: 'ghost', disabled: !mailReady, onclick: () => busy(async () => {
+    const r = await api({ action: 'mail-test', kind, lang: 'both', days: words }); toast(`Test sent to ${r.to}`);
+  }) }, 'Send me a test');
   const written = people.filter((p) => p.mails?.length);
   const back = written.filter((p) => p.mails.some((m) => (m.kind === 'confirm' ? p.confirmed : active(p) > stamp(m.at)))).length;
   fill(box, el('h1', {}, 'Follow up'),
     el('p', { class: 'soft' }, written.length ? `You have written to ${many(written.length)}. ${back} confirmed or came back.` : 'Remind people to confirm, or invite them back with free days.'),
     mailReady ? null : el('p', { class: 'note bad' }, 'Sending is not switched on yet. The first task on your Tasks page does that.'),
     el('div', { class: 'tabs' }, ...Object.entries(MAILS).map(([id, [label, , t]]) => el('button', { 'aria-pressed': String(mailTab === id), onclick: () => { mailTab = id; drawMail(box); } }, `${label} (${people.filter(t).length})`))),
-    el('div', { class: 'mailhead' }, el('p', { class: 'soft' }, about), write),
+    el('div', { class: 'mailhead' }, el('p', { class: 'soft' }, about), el('div', { class: 'acts2' }, test1, write)),
     el('ul', { class: 'mails' }, ...list.map((p) => {
       const last = lastMail(p, kind), can = canWrite(p, kind);
       const tick = el('input', { type: 'checkbox', checked: can && !leftOut.has(p.id), disabled: !can, 'aria-label': `Write to ${title(p)}`, onchange: () => { if (tick.checked) leftOut.delete(p.id); else leftOut.add(p.id); count(); } });
