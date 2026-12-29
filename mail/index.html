@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>DayHive e-mails</title>
+<style>
+  :root { --bg:#f6f7ff; --fg:#15143a; --accent:#4f46e5; --on:#fff; --card:#fff; --soft:#565a7c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0d0c22; --fg:#f4f4ff; --accent:#a5b4fc; --on:#15143a; --card:#191838; --soft:#aaaed3; } }
+  body { background:var(--bg); color:var(--fg); font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; margin:0; min-height:100vh; display:grid; place-items:center; }
+  main { max-width:420px; margin:16px; padding:32px 26px; background:var(--card); border-radius:24px; text-align:center; box-shadow:0 10px 34px rgba(40,36,110,.13); }
+  h1 { margin:14px 0 8px; font-size:1.5rem; line-height:1.25; }
+  p { margin:8px 0; color:var(--soft); }
+  button, a.b { display:inline-block; margin-top:18px; padding:14px 30px; border:0; border-radius:999px; background:var(--accent); color:var(--on); font-weight:600; font-size:1em; font-family:inherit; text-decoration:none; cursor:pointer; }
+  button:disabled { opacity:.6; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+<img src="/img/dayhive-logo.png" width="72" height="72" alt="DayHive" style="border-radius:18px">
+<h1 id="title" aria-live="polite">DayHive</h1>
+<p id="text"></p>
+<button id="go" hidden></button>
+<a class="b" id="open" href="/get/?c=mail-confirm" hidden></a>
+</main>
+<script>
+// The buttons of DayHive's follow-up e-mails: #confirm=<code> and #stop=<code>. Nothing happens until the button is
+// pressed, because some mail apps open every link by themselves to check it.
+(function () {
+  var ar = /^ar/.test(navigator.language || '');
+  var T = ar ? {
+    confirm: ['تأكيد بريدك الإلكتروني', 'اضغط الزر لتأكيد أن هذا البريد لك.', 'تأكيد بريدي'],
+    stop: ['إيقاف هذه الرسائل؟', 'لن نرسل إليك تذكيرات أو عروضًا بعد الآن. ستصلك فقط الرسائل التي تطلبها، مثل إعادة تعيين كلمة المرور.', 'إيقاف الرسائل'],
+    confirmed: ['تم تأكيد بريدك', 'افتح DayHive وسجّل الدخول ببريدك وكلمة المرور.'], days: 'بدأت أيامك المجانية الآن ({n}).',
+    stopped: ['تم الإيقاف', 'لن تصلك هذه الرسائل بعد الآن.'], gone: ['هذا الرابط لم يعد صالحًا', 'افتح DayHive وسجّل الدخول، أو اطلب رسالة تأكيد جديدة من هناك.'],
+    bad: 'لم ينجح ذلك. تحقق من الإنترنت وحاول مرة أخرى.', open: 'افتح DayHive'
+  } : {
+    confirm: ['Confirm your e-mail', 'Press the button to confirm that this address is yours.', 'Confirm my e-mail'],
+    stop: ['Stop these e-mails?', 'No more reminders or offers. You will only get e-mails you ask for, such as a password reset.', 'Stop the e-mails'],
+    confirmed: ['Your e-mail is confirmed', 'Open DayHive and sign in with your e-mail and password.'], days: 'Your {n} free days start now.',
+    stopped: ['Done', 'You will not get these e-mails any more.'], gone: ['This link no longer works', 'Open DayHive and sign in, or ask for a new confirmation e-mail there.'],
+    bad: 'That did not work. Check the internet and try again.', open: 'Open DayHive'
+  };
+  if (ar) { document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; }
+  var $ = function (id) { return document.getElementById(id); };
+  var say = function (t) { $('title').textContent = t[0]; $('text').textContent = t[1]; };
+  var m = /^#(confirm|stop)=([0-9a-f-]{36})$/i.exec(location.hash), go = $('go');
+  $('open').textContent = T.open;
+  if (!m) { say(T.gone); $('open').hidden = false; return; }
+  say(T[m[1]]); go.textContent = T[m[1]][2]; go.hidden = false;
+  go.onclick = function () {
+    go.disabled = true;
+    fetch('https://oswblpsrwatsdvqgfxyz.supabase.co/functions/v1/mail-link', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: m[1], id: m[2] })
+    }).then(function (r) { return r.json().then(function (d) { return [r.status, d]; }); }).then(function (r) {
+      if (r[0] === 404) say(T.gone);
+      else if (r[0] !== 200) throw 0;
+      else if (m[1] === 'stop') say(T.stopped);
+      else say([T.confirmed[0], (r[1].days ? T.days.replace('{n}', r[1].days) + ' ' : '') + T.confirmed[1]]);
+      go.hidden = true; $('open').hidden = m[1] === 'stop' && r[0] === 200;
+    }).catch(function () { $('text').textContent = T.bad; go.disabled = false; });
+  };
+})();
+</script>
+</body>
+</html>
