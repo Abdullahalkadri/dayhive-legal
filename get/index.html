@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get DayHive</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="DayHive for iPhone and Android: prayer, habits, tasks, money and journal in one app.">
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(160deg,#ffe066,#ff922b);color:#2a1a00;font:18px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center}
+main{padding:32px 24px;max-width:420px}
+h1{font-size:34px;line-height:1.1;margin:0 0 8px}
+p{margin:0 0 22px}
+a.b{display:block;margin:12px 0;padding:17px 20px;border-radius:999px;background:#2a1a00;color:#fff;text-decoration:none;font-weight:600}
+a.l{color:#2a1a00}
+</style>
+</head>
+<body>
+<main>
+<h1>DayHive</h1>
+<p id="t">Prayer, habits, tasks, money and journal in one app.</p>
+<a class="b" id="ios" href="https://apps.apple.com/app/id6845391788">iPhone: App Store</a>
+<a class="b" id="android" href="https://play.google.com/store/apps/details?id=online.dayhive.app">Android: Google Play</a>
+<a class="l" href="https://dayhive.online/">See what it does</a>
+</main>
+<script>
+// Sends a phone straight to its own store. ?c=tt-goingup names the post or ad: Google Play passes it to the app as the
+// install referrer (utm_campaign). The buttons stay for computers and for apps that block the jump. Nothing is stored.
+(function () {
+  var c = (new URLSearchParams(location.search).get('c') || 'link').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40) || 'link';
+  var source = { tt: 'tiktok', ig: 'instagram', yt: 'youtube', fb: 'facebook' }[c.split('-')[0]] || 'website';
+  var play = document.getElementById('android'), ios = document.getElementById('ios');
+  play.href += '&referrer=' + encodeURIComponent('utm_source=' + source + '&utm_campaign=' + c);
+  if (/^ar/.test(navigator.language || '')) { document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; document.getElementById('t').textContent = 'الصلاة والعادات والمهام والمال واليوميات في تطبيق واحد.'; }
+  var ua = navigator.userAgent, isIos = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (isIos) location.replace(ios.href); else if (/Android/.test(ua)) location.replace(play.href);
+})();
+</script>
+</body>
+</html>
