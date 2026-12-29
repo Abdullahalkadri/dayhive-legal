@@ -508,3 +508,41 @@ button.small { min-height: 38px; padding: 6px 18px; border-radius: 99px; }
 .emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
 .emoji-grid button { background: none; min-height: 36px; padding: 0; font-size: 21px; border-radius: 10px; color: inherit; }
 .emoji-grid button:hover, .emoji-grid button:focus-visible { background: var(--tint); }
+
+/* ---------- tasks ---------- */
+#view-tasks { max-width: 820px; }
+.addtask { display: grid; grid-template-columns: 1fr 170px auto; gap: 10px; margin: 18px 0 6px; }
+.tgroup { margin-top: 26px; }
+.tgroup h2, .tgroup summary { font: 600 18px/1.3 Fredoka, PlexAr, sans-serif; margin-bottom: 10px; }
+.tgroup summary { cursor: pointer; color: var(--soft); min-height: 44px; padding: 10px 0; margin: 0; }
+.tgroup ul { list-style: none; padding: 0; display: grid; gap: 8px; }
+.task { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; gap: 14px; align-items: start; background: var(--card); border-radius: 18px; padding: 16px; box-shadow: 0 1px 2px rgba(40, 36, 110, .07); }
+.task > input { width: 24px !important; height: 24px !important; }
+.task > svg { width: 24px; height: 24px; color: var(--soft); }
+.task .what { display: grid; gap: 6px; justify-items: start; overflow-wrap: anywhere; }
+.task .what b { font-size: 16px; background: linear-gradient(currentColor, currentColor) 0 55% / 0 1.5px no-repeat; transition: background-size .45s ease; }
+.task.done .what b { background-size: 100% 1.5px; color: var(--soft); font-weight: 400; }
+.task a { color: var(--p); font-weight: 600; text-decoration: none; padding: 4px 0; }
+.task a:hover { text-decoration: underline; }
+.task .pill { white-space: nowrap; }
+.task button.x { width: 36px; min-height: 36px; margin: -6px -6px 0 0; background: none; color: var(--soft); }
+.copy { display: flex; align-items: center; gap: 10px; background: var(--tint); border-radius: 12px; padding: 6px 6px 6px 12px; max-width: 100%; }
+.copy code { min-width: 0; }
+.copy button { background: var(--card); min-height: 36px; padding: 6px 12px; flex: none; }
+
+/* ---------- follow-up e-mails ---------- */
+.mailhead { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0; }
+.mailhead button { flex: none; }
+.mails { list-style: none; padding: 0; display: grid; gap: 8px; }
+.chips.three { grid-template-columns: repeat(3, 1fr); }
+#pbody .tpl label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+#pbody .tpl label > * { font-weight: 400; font-size: 15px; }
+@media (max-width: 760px) {
+  .addtask { grid-template-columns: 1fr auto; }
+  .addtask input[type=text] { grid-column: 1 / -1; }
+  .task { grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; padding: 14px; }
+  .task > .pill, .task > small { grid-column: 2; grid-row: 2; justify-self: start; }
+  .task > button.x { grid-column: 3; grid-row: 1; }
+  .mailhead { flex-direction: column; align-items: stretch; }
+}
+@media (prefers-reduced-motion: reduce) { .task .what b { transition: none; } }

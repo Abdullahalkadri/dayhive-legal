@@ -6,6 +6,7 @@ const { url, key } = window.DAYHIVE;
 const DAY = 86400000;
 const STORE = 'dh-control';
 let token = '', refresh = '', expires = 0;
+let mailReady = true;
 let factor = '', pending = '', people = [], me = '', openId = '';
 const picked = new Set();
 
@@ -275,6 +276,7 @@ async function load() {
   me = data.me;
   // The control login itself is not a DayHive user.
   people = data.users.filter((p) => p.id !== me);
+  mailReady = data.mailReady !== false;
   for (const p of people) p.paid = known.get(p.id);
   for (const id of [...picked]) if (!people.some((p) => p.id === id)) picked.delete(id);
   doorSay(''); show('app');
@@ -282,8 +284,8 @@ async function load() {
   draw();
   if (openId && $('person').open) { if (people.some((p) => p.id === openId)) drawPerson(); else $('person').close(); }
   payments(); // the list does not wait for these
-  world = null; checkReviews(); // the menu shows new reviews on every page
-  if (view !== 'users' && view !== 'reviews') drawView();
+  world = null; checkReviews(); checkTasks(); // the menu shows new reviews and due tasks on every page
+  if (!['users', 'reviews', 'tasks'].includes(view)) drawView();
 }
 async function payments() {
   const ids = people.filter((p) => p.lastSignIn).map((p) => p.id);
@@ -298,7 +300,7 @@ async function payments() {
   } catch { $('paynote').textContent = 'Payments could not be checked just now. Press Refresh to try again.'; }
   if (!people.length) return;
   draw();
-  if (view === 'stats') drawView();
+  if (view === 'stats' || view === 'mail') drawView();
   if (openId && $('person').open) drawPerson();
 }
 function shown() {
@@ -487,7 +489,7 @@ $('bulk').addEventListener('click', (e) => {
 });
 
 /* ---------- the side menu and its pages ---------- */
-const VIEWS = { users: 'Users', stats: 'Statistics', reviews: 'Reviews', plan: 'Posting plan' };
+const VIEWS = { tasks: 'Tasks', users: 'Users', mail: 'Follow up', stats: 'Statistics', reviews: 'Reviews', plan: 'Posting plan' };
 let view = 'users', world = null, tab = 'next';
 const small = matchMedia('(max-width: 900px)');
 function menu(open) { $('app').classList.toggle('shut', !open); $('menu').setAttribute('aria-expanded', String(open)); }
@@ -504,12 +506,14 @@ function openView() {
   badges();
   $('bulk').classList.toggle('away', view !== 'users');
   scrollTo(0, 0);
-  if (view !== 'users' && token && !$('app').hidden && (people.length || view === 'reviews')) drawView();
+  if (view !== 'users' && token && !$('app').hidden && (people.length || view === 'reviews' || view === 'tasks')) drawView();
 }
 addEventListener('hashchange', openView);
 async function drawView() {
   const box = $(`view-${view}`), now = view;
   if (view === 'reviews') return drawReviews(box);
+  if (view === 'tasks') return tasks ? drawTasks(box) : checkTasks();
+  if (view === 'mail') return drawMail(box);
   if (!world) {
     if (!box.childElementCount) box.replaceChildren(el('h1', {}, VIEWS[view]), ...[1, 2, 3].map(() => el('div', { class: 'ghostrow' })));
     try { world = await api({ action: 'content' }); } catch (e) {
@@ -768,13 +772,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && to
 
 const unread = (store) => (reviews?.reviews || []).filter((r) => r.fresh && (!store || r.store === store)).length;
 function badges() {
-  const n = unread();
-  const nav = document.querySelector('[data-go="reviews"]');
-  nav.querySelector('.badge')?.remove();
-  if (n) nav.append(el('b', { class: 'badge', 'aria-label': `${n} new` }, n > 99 ? '99+' : String(n)));
-  $('menu').classList.toggle('dot', n > 0);
-  $('menu').setAttribute('aria-label', n ? `Menu, ${n} new reviews` : 'Menu');
-  document.title = `${n ? `(${n}) ` : ''}${VIEWS[view]} · DayHive control`;
+  const n = unread(), due = dueTasks().length;
+  for (const [id, count, what] of [['reviews', n, 'new'], ['tasks', due, 'to do now']]) {
+    const nav = document.querySelector(`[data-go="${id}"]`);
+    nav.querySelector('.badge')?.remove();
+    if (count) nav.append(el('b', { class: 'badge', 'aria-label': `${count} ${what}` }, count > 99 ? '99+' : String(count)));
+  }
+  $('menu').classList.toggle('dot', n + due > 0);
+  $('menu').setAttribute('aria-label', ['Menu', n && `${n} new reviews`, due && `${due} tasks to do now`].filter(Boolean).join(', '));
+  document.title = `${n + due ? `(${n + due}) ` : ''}${VIEWS[view]} · DayHive control`;
 }
 // What is on screen now counts as read.
 function markRead(list) {
@@ -1062,6 +1068,175 @@ function editTemplates(box) {
       reviews.templates = saved.templates; $('person').close(); toast('Templates saved'); drawReviews(box);
     }) }, 'Save templates'));
   draw();
+  $('person').showModal(); $('person').scrollTop = 0;
+}
+
+/* ---------- the owner's tasks ---------- */
+let tasks = null, postsLeft = [], fetchingTasks = null;
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
+const dueTasks = () => (tasks || []).filter((t) => !t.doneAt && t.due && t.due <= today());
+const dayName = (d) => {
+  const away = Math.round((Date.parse(d) - Date.parse(today())) / DAY);
+  if (away === 0) return 'Today';
+  if (away === 1) return 'Tomorrow';
+  return (away < 0 ? 'Since ' : '') + new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+};
+async function checkTasks() {
+  if (fetchingTasks) return fetchingTasks;
+  const box = $('view-tasks');
+  if (!tasks && !box.childElementCount) box.replaceChildren(el('h1', {}, 'Tasks'), ...[1, 2, 3].map(() => el('div', { class: 'ghostrow' })));
+  fetchingTasks = (async () => {
+    try { tasks = (await api({ action: 'tasks' })).tasks; } catch (e) {
+      if (e.status === 401) return leave(e.why || 'Please sign in again.');
+      if (!tasks) box.replaceChildren(el('h1', {}, 'Tasks'), el('p', { class: 'empty' }, 'Your tasks could not be loaded. Press Refresh to try again.'));
+      return;
+    } finally { fetchingTasks = null; }
+    badges();
+    if (view === 'tasks') drawTasks(box);
+    // Films that are out on Instagram and Facebook but not yet marked as posted on YouTube or TikTok.
+    try {
+      world ??= await api({ action: 'content' });
+      postsLeft = (world.plan || []).filter((p) => p.state === 'posted' && since(stamp(p.at), 3) && !(p.on.youtube && p.on.tiktok));
+      if (view === 'tasks' && postsLeft.length) drawTasks(box);
+    } catch { /* the list itself is what matters */ }
+  })();
+  return fetchingTasks;
+}
+async function changeTask(body) {
+  try { tasks = (await api({ action: 'task', ...body })).tasks; return true; } catch (e) {
+    if (e.status === 401) leave(e.why || 'Please sign in again.'); else toast(e.message, true);
+    return false;
+  } finally { badges(); }
+}
+function copyButton(text) {
+  const b = el('button', { type: 'button', class: 'ghost small' }, 'Copy');
+  b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); } catch { toast('Copying did not work. Select the text instead.', true); }
+  });
+  return el('div', { class: 'copy' }, el('code', {}, text), b);
+}
+function taskRow(t, box) {
+  const tick = el('input', { type: 'checkbox', checked: !!t.doneAt, 'aria-label': `Done: ${t.title}` });
+  const late = !t.doneAt && t.due && t.due < today();
+  const row = el('li', { class: t.doneAt ? 'task done' : 'task' }, tick, el('div', { class: 'what' },
+    el('b', { dir: 'auto' }, t.title), t.note && !t.doneAt ? el('p', { class: 'soft' }, t.note) : null,
+    t.copy && !t.doneAt ? copyButton(t.copy) : null,
+    t.link && !t.doneAt ? el('a', { href: t.link, target: '_blank', rel: 'noopener noreferrer' }, `${t.linkText || 'Open'} ↗`) : null),
+    t.doneAt ? el('small', {}, `Done ${date(t.doneAt)}`) : t.due ? el('span', { class: `pill ${late ? 'bad' : t.due === today() ? 'warn' : ''}` }, dayName(t.due)) : null,
+    t.own ? el('button', { class: 'x', 'aria-label': `Remove ${t.title}`, onclick: async () => { if (await changeTask({ do: 'remove', id: t.id })) drawTasks(box); } }, '✕') : null);
+  tick.addEventListener('change', async () => {
+    const done = tick.checked;
+    tick.disabled = true; row.classList.toggle('done', done); // crossed out at once, then it moves to Done
+    const [saved] = await Promise.all([changeTask({ do: 'tick', id: t.id, done }), new Promise((r) => setTimeout(r, 650))]);
+    if (!saved) { tick.disabled = false; tick.checked = !done; row.classList.toggle('done', !done); return; }
+    if (view === 'tasks') drawTasks(box);
+  });
+  return row;
+}
+function drawTasks(box) {
+  const open = tasks.filter((t) => !t.doneAt), done = tasks.filter((t) => t.doneAt).sort((a, b) => b.doneAt.localeCompare(a.doneAt));
+  const dated = open.filter((t) => t.due).sort((a, b) => a.due.localeCompare(b.due)), now = dueTasks().length;
+  const wasOpen = box.querySelector('details')?.open, typed = box.querySelector('#newtask')?.value || '';
+  const name = el('input', { id: 'newtask', type: 'text', maxLength: 200, placeholder: 'Add a task', 'aria-label': 'New task', dir: 'auto', value: typed }), when = el('input', { type: 'date', 'aria-label': 'Day (optional)' });
+  const add = el('form', { class: 'addtask' }, name, when, el('button', {}, 'Add'));
+  add.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!name.value.trim()) return name.focus();
+    const ok = await changeTask({ do: 'add', title: name.value, due: when.value });
+    if (ok) { name.value = ''; drawTasks(box); $('newtask').focus(); }
+  });
+  const group = (label, list, extra = []) => (list.length || extra.length ? el('section', { class: 'tgroup' }, el('h2', {}, label), el('ul', {}, ...extra, ...list.map((t) => taskRow(t, box)))) : null);
+  const posts = postsLeft.map((p) => el('li', { class: 'task auto' }, icon('M5 6h14v14H5zM5 10h14M9 3v4M15 3v4'), el('div', { class: 'what' },
+    el('b', { dir: 'auto' }, `Post "${p.name}" on ${[!p.on.youtube && 'YouTube', !p.on.tiktok && 'TikTok'].filter(Boolean).join(' and ')}`),
+    el('p', { class: 'soft' }, 'Use the Telegram message. It leaves this list when you press the done buttons there.')), el('span', { class: 'pill warn' }, 'Now')));
+  fill(box, el('h1', {}, 'Tasks'),
+    el('p', { class: 'soft' }, open.length + posts.length ? `${now + posts.length} to do now, ${open.length + posts.length} in all.` : 'Everything is done.'),
+    add,
+    group('Now', dated.filter((t) => t.due <= today()), posts), group('Coming up', dated.filter((t) => t.due > today())), group('When you have time', open.filter((t) => !t.due)),
+    done.length ? el('details', { class: 'tgroup', open: !!wasOpen }, el('summary', {}, `Done (${done.length})`), el('ul', {}, ...done.map((t) => taskRow(t, box)))) : null);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && token && tasks) checkTasks(); });
+
+/* ---------- follow-up e-mails ---------- */
+const firstDays = (p) => active(p) < stamp(p.joined) + 2 * DAY;
+const free = (p) => !blocked(p) && !pays(p) && !gifted(p);
+const MAILS = {
+  confirm: ['Not confirmed', 'confirm', (p) => !p.confirmed && !blocked(p), 'They signed up but never pressed the link in the first e-mail, so the app does not open for them.'],
+  once: ['Tried it once', 'comeback', (p) => p.confirmed && free(p) && firstDays(p) && !since(active(p), 7), 'They used DayHive in their first two days and have been away for a week or more.'],
+  quiet: ['Stopped using it', 'comeback', (p) => p.confirmed && free(p) && !firstDays(p) && !since(active(p), 14), 'They used DayHive for a while and have been away for two weeks or more.'],
+};
+let mailTab = 'confirm', mailTexts = null;
+const leftOut = new Set(); // people the owner unticked
+const lastMail = (p, kind) => p.mails?.find((m) => m.kind === kind);
+const canWrite = (p, kind) => !p.noMail && !(lastMail(p, kind) && since(stamp(lastMail(p, kind).at), 7));
+function drawMail(box) {
+  const [, kind, test, about] = MAILS[mailTab];
+  const list = people.filter(test).sort((a, b) => stamp(b.joined) - stamp(a.joined));
+  const to = () => list.filter((p) => canWrite(p, kind) && !leftOut.has(p.id)).slice(0, 50);
+  const write = el('button', { onclick: () => writeMail(kind, to()) });
+  const count = () => { const k = to().length; write.textContent = k ? `Write to ${many(k)}` : 'Nobody to write to'; write.disabled = !k || !mailReady; };
+  count();
+  const written = people.filter((p) => p.mails?.length);
+  const back = written.filter((p) => p.mails.some((m) => (m.kind === 'confirm' ? p.confirmed : active(p) > stamp(m.at)))).length;
+  fill(box, el('h1', {}, 'Follow up'),
+    el('p', { class: 'soft' }, written.length ? `You have written to ${many(written.length)}. ${back} confirmed or came back.` : 'Remind people to confirm, or invite them back with free days.'),
+    mailReady ? null : el('p', { class: 'note bad' }, 'Sending is not switched on yet. The first task on your Tasks page does that.'),
+    el('div', { class: 'tabs' }, ...Object.entries(MAILS).map(([id, [label, , t]]) => el('button', { 'aria-pressed': String(mailTab === id), onclick: () => { mailTab = id; drawMail(box); } }, `${label} (${people.filter(t).length})`))),
+    el('div', { class: 'mailhead' }, el('p', { class: 'soft' }, about), write),
+    el('ul', { class: 'mails' }, ...list.map((p) => {
+      const last = lastMail(p, kind), can = canWrite(p, kind);
+      const tick = el('input', { type: 'checkbox', checked: can && !leftOut.has(p.id), disabled: !can, 'aria-label': `Write to ${title(p)}`, onchange: () => { if (tick.checked) leftOut.delete(p.id); else leftOut.add(p.id); count(); } });
+      return el('li', { class: 'row' }, tick, el('button', { class: 'open', onclick: () => { openId = p.id; drawPerson(); $('person').showModal(); $('person').scrollTop = 0; } }, face(p),
+        el('span', { class: 'who' }, el('b', { dir: 'auto' }, title(p)), el('small', {}, p.email)),
+        el('span', { class: 'seen' }, kind === 'confirm' ? `Joined ${date(p.joined)}` : `Last active ${date(active(p))}`),
+        el('span', { class: 'pill' }, p.noMail ? 'Wants no e-mails' : last ? `Written ${date(last.at)}` : 'Not written yet'), icon('m9 6 6 6-6 6')));
+    })),
+    list.length ? null : el('p', { class: 'empty' }, 'Nobody here right now.'),
+    kind === 'comeback' ? el('p', { class: 'soft note' }, 'People who switched cloud sync off can look away when they are not: their devices do not report to you.') : null);
+}
+async function writeMail(kind, to) {
+  if (!to.length) return;
+  try { mailTexts ??= (await api({ action: 'mail-texts' })); } catch (e) { return e.status === 401 ? leave(e.why || 'Please sign in again.') : toast(e.message, true); }
+  const saved = mailTexts.texts[kind];
+  let lang = 'both', days = kind === 'confirm' ? 7 : 14;
+  const chips = (options, get, set) => {
+    const line = el('div', { class: 'chips' }), mark = () => [...line.children].forEach((b, i) => (b.className = options[i][0] === get() ? 'sel' : ''));
+    line.append(...options.map(([v, label]) => el('button', { type: 'button', onclick: () => { set(v); mark(); show(); } }, label)));
+    mark(); return line;
+  };
+  const field = (l) => {
+    const subject = el('input', { value: saved[l].subject, maxLength: 120, dir: 'auto' }), body = el('textarea', { value: saved[l].body, maxLength: 3000, dir: 'auto', rows: 11 });
+    return { subject, body, box: el('div', { class: 'tpl' }, el('b', {}, l === 'en' ? 'English' : 'Arabic'), el('label', {}, 'Subject', subject), el('label', {}, 'Message', body)) };
+  };
+  const en = field('en'), ar = field('ar');
+  const show = () => { en.box.hidden = lang === 'ar'; ar.box.hidden = lang === 'en'; };
+  const read = () => ({ kind, lang, days, texts: { en: { subject: en.subject.value, body: en.body.value }, ar: { subject: ar.subject.value, body: ar.body.value } } });
+  const languages = chips([['both', 'Both'], ['en', 'English'], ['ar', 'Arabic']], () => lang, (v) => (lang = v));
+  languages.classList.add('three');
+  fill($('pbody'),
+    el('div', { class: 'line head' }, el('div', {}, el('h2', { id: 'pname' }, `Write to ${many(to.length)}`),
+      el('small', {}, kind === 'confirm' ? 'The button in the e-mail confirms their address.' : 'The button in the e-mail opens DayHive in their store.')),
+    el('button', { class: 'x', 'aria-label': 'Close', onclick: () => $('person').close() }, '✕')),
+    el('div', { class: 'box' }, el('b', {}, kind === 'confirm' ? 'Free days from the moment they confirm' : 'Free days from today'),
+      chips([[0, 'None'], [7, '7'], [14, '14'], [30, '30']], () => days, (v) => (days = v)),
+      el('small', {}, 'Nobody loses days: someone who already has more keeps them.')),
+    el('div', { class: 'box' }, el('b', {}, 'Language'), languages),
+    en.box, ar.box,
+    el('small', {}, '{name} becomes the first name, {days} the free days, {until} the last free day. Lines about free days are left out when you give none.'),
+    el('button', { class: 'ghost', onclick: () => busy(async () => { const r = await api({ action: 'mail-test', ...read() }); toast(`Test sent to ${r.to}`); }) }, 'Send me a test first'),
+    el('button', { onclick: () => ask({
+      heading: `Send to ${many(to.length)}?`, yes: 'Send now', text: `${days ? `Each gets ${inDays(days)} free. ` : ''}E-mails cannot be taken back.`,
+      check() {
+        busy(async () => {
+          const body = read(), r = await api({ action: 'mail-send', ids: to.map((p) => p.id), ...body });
+          mailTexts.texts[kind] = body.texts;
+          $('person').close(); await load();
+          const not = Object.entries(r.skipped).map(([why, k]) => `${k} ${why}`).join(', ');
+          toast(`Sent to ${many(r.sent)}${not ? `. Left out: ${not}` : ''}`, !r.sent);
+        });
+      },
+    }) }, `Send to ${many(to.length)}`));
+  show(); openId = '';
   $('person').showModal(); $('person').scrollTop = 0;
 }
 

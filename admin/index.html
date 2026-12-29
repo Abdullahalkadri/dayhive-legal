@@ -8,15 +8,15 @@
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://pub-884b0515af1a44e982916c9a131518ef.r2.dev; media-src https://pub-884b0515af1a44e982916c9a131518ef.r2.dev; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
 <title>DayHive control</title>
-<link rel="icon" href="logo.svg?v=20261216143634" type="image/svg+xml">
+<link rel="icon" href="logo.svg?v=20261229120520" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/img/dayhive-logo.png">
-<link rel="stylesheet" href="admin.css?v=20261216143634">
+<link rel="stylesheet" href="admin.css?v=20261229120520">
 </head>
 <body>
 
 <section id="door">
   <div class="card">
-    <img src="logo.svg?v=20261216143634" alt="" width="72" height="72">
+    <img src="logo.svg?v=20261229120520" alt="" width="72" height="72">
     <form id="signin">
       <h1>Welcome back</h1>
       <p class="soft">Use your control login, not your normal DayHive one.</p>
@@ -44,13 +44,15 @@
 <div id="app" hidden>
   <header>
     <button id="menu" class="quiet" aria-label="Menu" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    <img src="logo.svg?v=20261216143634" alt="" width="36" height="36">
+    <img src="logo.svg?v=20261229120520" alt="" width="36" height="36">
     <strong>Day<span>Hive</span></strong><em>Control</em>
     <button id="reload" class="quiet" aria-label="Refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-.7 4.3M20 5v6h-6"/></svg><span>Refresh</span></button>
   </header>
 
   <nav id="side" aria-label="Menu">
+    <button data-go="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 7 1.500 1.500L8 6M4 13l1.500 1.500L8 12M4 19l1.500 1.500L8 18M12 7.500h8M12 13.500h8M12 19.500h8"/></svg>Tasks</button>
     <button data-go="users"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.500V19M10 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M20 19v-1.500a3.500 3.500 0 0 0-2.500-3.300M15.500 4.200a3.500 3.500 0 0 1 0 6.600"/></svg>Users</button>
+    <button data-go="mail"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 7l8 6 8-6"/></svg>Follow up</button>
     <button data-go="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-10"/></svg>Statistics</button>
     <button data-go="reviews"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z"/></svg>Reviews</button>
     <button data-go="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4"/></svg>Posting plan</button>
@@ -66,6 +68,8 @@
   </nav>
   <div id="veil"></div>
 
+  <main id="view-tasks" hidden></main>
+  <main id="view-mail" hidden></main>
   <main id="view-stats" hidden></main>
   <main id="view-plan" hidden></main>
   <main id="view-reviews" hidden></main>
@@ -101,7 +105,7 @@
 <dialog id="ask" aria-labelledby="atitle"><form id="aform" method="dialog"></form></dialog>
 <div id="toast" role="status"></div>
 
-<script src="config.js?v=20261216143634"></script>
-<script src="admin.js?v=20261216143634"></script>
+<script src="config.js?v=20261229120520"></script>
+<script src="admin.js?v=20261229120520"></script>
 </body>
 </html>
