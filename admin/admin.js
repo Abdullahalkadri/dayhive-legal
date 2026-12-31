@@ -1093,10 +1093,10 @@ async function checkTasks() {
     } finally { fetchingTasks = null; }
     badges();
     if (view === 'tasks') drawTasks(box);
-    // Films that are out on Instagram and Facebook but not yet marked as posted on YouTube or TikTok.
+    // Films that are out on Instagram and Facebook but not yet marked as posted on TikTok (YouTube stopped on 31 December 2026).
     try {
       world ??= await api({ action: 'content' });
-      postsLeft = (world.plan || []).filter((p) => p.state === 'posted' && since(stamp(p.at), 3) && !(p.on.youtube && p.on.tiktok));
+      postsLeft = (world.plan || []).filter((p) => p.state === 'posted' && since(stamp(p.at), 3) && !p.on.tiktok);
       if (view === 'tasks' && postsLeft.length) drawTasks(box);
     } catch { /* the list itself is what matters */ }
   })();
@@ -1147,8 +1147,8 @@ function drawTasks(box) {
   });
   const group = (label, list, extra = []) => (list.length || extra.length ? el('section', { class: 'tgroup' }, el('h2', {}, label), el('ul', {}, ...extra, ...list.map((t) => taskRow(t, box)))) : null);
   const posts = postsLeft.filter((p) => !noPost.includes(p.id)).map((p) => el('li', { class: 'task auto' }, icon('M5 6h14v14H5zM5 10h14M9 3v4M15 3v4'), el('div', { class: 'what' },
-    el('b', { dir: 'auto' }, `Post "${p.name}" on ${[!p.on.youtube && 'YouTube', !p.on.tiktok && 'TikTok'].filter(Boolean).join(' and ')}`),
-    el('p', { class: 'soft' }, 'Use the Telegram message. It leaves this list when you press the done buttons there, or ✕ if you will not post it.')), el('span', { class: 'pill warn' }, 'Now'),
+    el('b', { dir: 'auto' }, `Post "${p.name}" on TikTok`),
+    el('p', { class: 'soft' }, 'Use the Telegram message. It leaves this list when you press the done button there, or ✕ if you will not post it.')), el('span', { class: 'pill warn' }, 'Now'),
     el('button', { class: 'x', 'aria-label': `I will not post ${p.name}`, title: 'I will not post this', onclick: async () => { if (await changeTask({ do: 'skip', id: p.id })) drawTasks(box); } }, '✕')));
   fill(box, el('h1', {}, 'Tasks'),
     el('p', { class: 'soft' }, open.length + posts.length ? `${now + posts.length} to do now, ${open.length + posts.length} in all.` : 'Everything is done.'),
