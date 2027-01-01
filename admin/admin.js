@@ -104,6 +104,24 @@ const left = (p) => (p.trialEnds ? (Date.parse(p.trialEnds) - Date.now()) / DAY 
 const blocked = (p) => stamp(p.blockedUntil) > Date.now();
 const active = (p) => Math.max(stamp(p.lastSeen), stamp(p.lastSignIn));
 const FOUND = { tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube', facebook: 'Facebook', friend: 'A friend or family', store: 'Searching the store', other: 'Somewhere else' };
+// The country: where RevenueCat last saw the app opened, else the calling code of the phone number.
+const LAND = (() => { try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; } })();
+const landName = (code) => ({ AE: 'UAE', GB: 'UK', US: 'USA', SA: 'Saudi Arabia', MM: 'Myanmar' })[code] ?? (() => { try { return LAND?.of(code); } catch { return null; } })() ?? code;
+const DIAL = Object.fromEntries(('20EG 211SS 212MA 213DZ 216TN 218LY 220GM 221SN 222MR 223ML 224GN 225CI 226BF 227NE 228TG 229BJ 230MU 231LR 232SL 233GH 234NG 235TD 236CF 237CM 238CV 239ST 240GQ 241GA 242CG 243CD 244AO 245GW 248SC 249SD 250RW 251ET 252SO 253DJ 254KE 255TZ 256UG 257BI 258MZ 260ZM 261MG 262RE 263ZW 264NA 265MW 266LS 267BW 268SZ 269KM 27ZA 291ER 297AW 298FO 299GL '
+  + '30GR 31NL 32BE 33FR 34ES 350GI 351PT 352LU 353IE 354IS 355AL 356MT 357CY 358FI 359BG 36HU 370LT 371LV 372EE 373MD 374AM 375BY 376AD 377MC 378SM 380UA 381RS 382ME 383XK 385HR 386SI 387BA 389MK 39IT 40RO 41CH 420CZ 421SK 423LI 43AT 44GB 45DK 46SE 47NO 48PL 49DE '
+  + '501BZ 502GT 503SV 504HN 505NI 506CR 507PA 509HT 51PE 52MX 53CU 54AR 55BR 56CL 57CO 58VE 591BO 592GY 593EC 595PY 597SR 598UY 60MY 61AU 62ID 63PH 64NZ 65SG 66TH 670TL 673BN 675PG 679FJ 7RU 76KZ 77KZ '
+  + '81JP 82KR 84VN 852HK 853MO 855KH 856LA 86CN 880BD 886TW 90TR 91IN 92PK 93AF 94LK 95MM 960MV 961LB 962JO 963SY 964IQ 965KW 966SA 967YE 968OM 970PS 971AE 972IL 973BH 974QA 975BT 976MN 977NP 98IR 992TJ 993TM 994AZ 995GE 996KG 998UZ').split(' ').map((x) => [x.slice(0, -2), x.slice(-2)]));
+function dialled(phone) {
+  const digits = /^\s*(\+|00)/.test(phone || '') ? phone.replace(/\D/g, '').replace(/^00/, '') : '';
+  if (digits[0] === '1') return { code: '', name: 'USA or Canada' };
+  for (const k of [3, 2, 1]) { const code = DIAL[digits.slice(0, k)]; if (code) return { code, name: landName(code) }; }
+  return null;
+}
+function country(p) {
+  if (p.country) return { code: p.country, name: landName(p.country), from: 'where the app was last opened' };
+  const d = dialled(p.phone);
+  return d && { ...d, from: 'from the phone number' };
+}
 const title = (p) => p.name.trim() || p.email.split('@')[0] || 'No name';
 const since = (time, days) => time > Date.now() - days * DAY;
 const uses = (p, name) => p.platforms.some((x) => x.toLowerCase().startsWith(name));
@@ -272,18 +290,18 @@ $('bye').addEventListener('click', () => {
 async function load() {
   if (!people.length) $('list').replaceChildren(...[1, 2, 3, 4].map(() => el('li', { class: 'ghostrow' })));
   const data = await api({ action: 'list' });
-  const known = new Map(people.map((p) => [p.id, p.paid]));
+  const known = new Map(people.map((p) => [p.id, p]));
   me = data.me;
   // The control login itself is not a DayHive user.
   people = data.users.filter((p) => p.id !== me);
   mailReady = data.mailReady !== false;
-  for (const p of people) p.paid = known.get(p.id);
+  for (const p of people) { const old = known.get(p.id); p.paid = old?.paid; p.country = old?.country; p.ad = old?.ad; }
   for (const id of [...picked]) if (!people.some((p) => p.id === id)) picked.delete(id);
   doorSay(''); show('app');
   $('updated').textContent = `Updated at ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
   draw();
   if (openId && $('person').open) { if (people.some((p) => p.id === openId)) drawPerson(); else $('person').close(); }
-  payments(); // the list does not wait for these
+  payments(); whereFrom(); // the list does not wait for these
   world = null; promos = null; checkReviews(); checkTasks(); // the menu shows new reviews and due tasks on every page
   if (!['users', 'reviews', 'tasks'].includes(view)) drawView();
 }
@@ -294,7 +312,7 @@ async function payments() {
     for (let i = 0; i < ids.length; i += 100) {
       const some = ids.slice(i, i + 100), data = await api({ action: 'paid', ids: some });
       failed += data.failed;
-      for (const p of people) if (some.includes(p.id) && (data.paid[p.id] || !data.failed)) p.paid = data.paid[p.id];
+      for (const p of people) if (some.includes(p.id) && (data.paid[p.id] || !data.failed)) { p.paid = data.paid[p.id]; p.ad = data.ads?.[p.id] ?? p.ad; }
     }
     $('paynote').textContent = failed ? `${many(failed)} could not be checked just now. Press Refresh to try again.` : 'Checked with RevenueCat just now.';
   } catch { $('paynote').textContent = 'Payments could not be checked just now. Press Refresh to try again.'; }
@@ -303,11 +321,23 @@ async function payments() {
   if (view === 'stats' || view === 'mail' || view === 'promos') drawView();
   if (openId && $('person').open) drawPerson();
 }
+async function whereFrom() {
+  const ids = people.map((p) => p.id);
+  try {
+    for (let i = 0; i < ids.length; i += 200) {
+      const data = await api({ action: 'countries', ids: ids.slice(i, i + 200) });
+      if (!data.ready) return;
+      for (const p of people) if (data.countries[p.id]) p.country = data.countries[p.id];
+    }
+  } catch { return; } // the phone number still tells some
+  draw();
+  if (openId && $('person').open) drawPerson();
+}
 function shown() {
   const words = $('search').value.trim().toLowerCase();
   const tests = Object.entries(chosen).map(([line, id]) => FILTERS[line][1][id][1]);
   return people
-    .filter((p) => tests.every((t) => t(p)) && (!words || `${p.name} ${p.email} ${p.phone}`.toLowerCase().includes(words)))
+    .filter((p) => tests.every((t) => t(p)) && (!words || `${p.name} ${p.email} ${p.phone} ${country(p)?.name ?? ''}`.toLowerCase().includes(words)))
     .sort(SORTS[$('sort').value][1]);
 }
 function draw() {
@@ -330,9 +360,11 @@ function draw() {
     const [text, tone] = status(p);
     const box = el('input', { type: 'checkbox', checked: picked.has(p.id), 'aria-label': `Select ${title(p)}` });
     const look = () => `row${pays(p) ? ' gold' : gifted(p) ? ' gift' : ''}${picked.has(p.id) ? ' on' : ''}`;
+    const land = country(p);
     const row = el('li', { class: look() }, box,
       el('button', { class: 'open', onclick: () => { openId = p.id; drawPerson(); $('person').showModal(); $('person').scrollTop = 0; } }, face(p),
-        el('span', { class: 'who' }, el('b', { dir: 'auto' }, title(p) + (p.id === me ? ' (you)' : '')), el('small', {}, p.email)),
+        el('span', { class: 'who' }, el('b', { dir: 'auto' }, title(p) + (p.id === me ? ' (you)' : '')), el('small', {}, p.email),
+          el('small', { class: land ? 'land' : 'land none' }, land?.code ? el('i', { 'aria-hidden': 'true' }, land.code) : null, land?.name ?? 'Country not known')),
         el('span', { class: 'seen' }, active(p) ? `Active ${/^\d+ \w+ \d{4}$/.test(ago(active(p))) ? ago(active(p)) : ago(active(p)).toLowerCase()}` : 'Never active'),
         el('span', { class: `pill ${tone}` }, text), icon('m9 6 6 6-6 6')));
     box.addEventListener('change', () => {
@@ -383,11 +415,11 @@ function drawPerson() {
       el('div', { class: 'chips' }, ...[[7, '+7 days'], [30, '+30 days'], [90, '+90 days'], [365, '+1 year']].map(([n, label]) =>
         el('button', { onclick: () => give([p.id], { days: n }) }, label))),
       el('button', { class: 'ghost', onclick: () => askFree([p.id]) }, 'Other amount or exact date')),
-    el('dl', {}, ...fact('Phone', p.phone || 'Not given'), ...fact('Joined', date(p.joined)), ...fact('Last active', ago(active(p))),
+    el('dl', {}, ...fact('Country', country(p) ? `${country(p).name} (${country(p).from})` : 'Not known yet'), ...fact('Phone', p.phone || 'Not given'), ...fact('Joined', date(p.joined)), ...fact('Last active', ago(active(p))),
       ...fact('Last sign-in', ago(stamp(p.lastSignIn))), ...fact('Devices', p.devices ? `${p.devices}${devices ? ` (${devices})` : ''}` : 'None yet'),
       ...fact('E-mail', p.confirmed ? 'Confirmed' : 'Not confirmed yet'),
       ...fact('Heard of us', FOUND[p.foundVia] || 'Not asked'),
-      ...(p.source && p.source !== 'google-play' ? fact('Install link', p.source) : [])),
+      ...(p.source && p.source !== 'google-play' ? fact('Install link', p.source) : []), ...(p.ad ? fact('Came from', `Apple Ads: ${p.ad}`) : [])),
     el('div', { class: 'acts' },
       el('button', { class: 'ghost', onclick: () => askReset([p.id]) }, 'Send password reset'),
       mine ? null : el('button', { class: 'ghost', onclick: () => askBlock([p.id], blocked(p)) }, blocked(p) ? 'Unblock this person' : 'Block this person'),
@@ -552,6 +584,7 @@ function bars(rows, every = 1, tone = '') {
   })), el('div', { class: 'days', 'aria-hidden': 'true' }, ...rows.map(([label], i) => el('span', {}, (rows.length - 1 - i) % every ? '' : label)))];
 }
 const table = (head, rows) => el('table', {}, el('thead', {}, el('tr', {}, ...head.map((h) => el('th', {}, h)))), el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', {}, c))))));
+let landsOpen = false; // the full list of countries on Statistics
 const panel = (name, note, ...kids) => el('section', { class: 'panel' }, el('h2', {}, name), note ? el('p', { class: 'soft' }, note) : null, ...kids);
 const SOCIAL = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
 // Each platform keeps its own colour everywhere on this page; charts also name them, so colour is never the only key.
@@ -673,27 +706,30 @@ function drawStats(box) {
 
   // Where downloads come from: both stores' country counts (each store reports the country of the store account).
   const STORE = [['play', 'Google Play', '#01875f'], ['apple', 'App Store', '#0a6cff']];
-  const named = (() => { try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; } })();
   const lands = new Map();
   for (const [id] of STORE) for (const [c, k] of Object.entries(r?.[id]?.countries ?? {})) {
     const code = String(c).toUpperCase(), row = lands.get(code) ?? { code, play: 0, apple: 0 };
     row[id] += Number(k) || 0; lands.set(code, row);
   }
-  let landRows = [...lands.values()].filter((x) => x.play + x.apple).sort((a, b) => b.play + b.apple - (a.play + a.apple) || a.code.localeCompare(b.code));
-  if (landRows.length > 8) {
-    const rest = landRows.slice(7);
-    landRows = [...landRows.slice(0, 7), { code: '', other: rest.length, play: sum(rest, (x) => x.play), apple: sum(rest, (x) => x.apple) }];
-  }
-  const landTop = Math.max(1, ...landRows.map((x) => x.play + x.apple)), landAll = sum(landRows, (x) => x.play + x.apple);
+  const allLands = [...lands.values()].filter((x) => x.play + x.apple).sort((a, b) => b.play + b.apple - (a.play + a.apple) || a.code.localeCompare(b.code));
+  const fold = allLands.length > 8, rest = fold ? allLands.slice(7) : [];
+  const landRows = fold ? [...allLands.slice(0, 7), { code: '', other: rest.length, play: sum(rest, (x) => x.play), apple: sum(rest, (x) => x.apple) }, ...rest] : allLands;
+  const landTop = Math.max(1, ...landRows.map((x) => x.play + x.apple)), landAll = sum(allLands, (x) => x.play + x.apple);
   const countries = r ? panel('Countries', 'Where the downloads come from, both stores', el('div', { class: 'legend' }, ...STORE.map(([, name, c]) => el('span', {}, el('i', { style: `background:${c}` }), name))),
-    landRows.length ? el('div', { class: 'lands' }, ...landRows.map((x) => {
-      const total = x.play + x.apple, name = x.code ? ({ AE: 'UAE', GB: 'UK', US: 'USA', SA: 'Saudi Arabia', MM: 'Myanmar' })[x.code] ?? named?.of(x.code) ?? x.code : `${x.other} other countries`;
+    landRows.length ? el('div', { class: 'lands' }, ...landRows.map((x, i) => {
+      const total = x.play + x.apple, name = x.code ? landName(x.code) : `${x.other} others`;
       const track = el('div', { class: 'track', role: 'img', 'aria-label': `${name}: ${STORE.filter(([id]) => x[id]).map(([id, s]) => `${s} ${x[id]}`).join(', ')}` });
       const fillBar = el('div', { class: 'fill' }); fillBar.style.width = `${Math.max(4, (total / landTop) * 100)}%`;
       for (const [id, s, c] of STORE) if (x[id]) { const seg = el('i', { title: `${s}: ${n(x[id])}` }); seg.style.cssText = `flex:${x[id]};background:${c}`; fillBar.append(seg); }
       track.append(fillBar);
-      return el('div', {}, el('span', { class: 'flag', 'aria-hidden': 'true' }, x.code || '…'), el('span', { class: 'cname', title: name }, name), track,
-        el('b', {}, n(total)), el('small', {}, `${Math.round((total / landAll) * 100)}%`));
+      const parts = [el('span', { class: 'flag', 'aria-hidden': 'true' }, x.code || '…'), el('span', { class: 'cname', title: name }, name), track,
+        el('b', {}, n(total)), el('small', {}, `${Math.round((total / landAll) * 100)}%`)];
+      if (x.code) return el('div', { class: fold && i > 7 ? 'more-land' : '', hidden: fold && i > 7 && !landsOpen }, ...parts);
+      return el('button', { type: 'button', class: 'others', 'aria-expanded': String(landsOpen), onclick: (e) => {
+        landsOpen = !landsOpen;
+        e.currentTarget.setAttribute('aria-expanded', String(landsOpen));
+        for (const row of e.currentTarget.parentNode.querySelectorAll('.more-land')) row.hidden = !landsOpen;
+      } }, ...parts);
     })) : el('p', { class: 'empty' }, 'No downloads counted yet.'),
     el('p', { class: 'soft fine' }, 'The country of the person’s store account. Same delay as the store numbers.')) : null;
 
@@ -742,9 +778,8 @@ function drawPost(p) {
 $('person').addEventListener('close', () => { openId = ''; $('pbody').replaceChildren(); document.body.append($('toast')); });
 
 /* ---------- paid promotions ----------
-   The ad apps' own figures are typed in here. Views of the film, downloads and new accounts are added by themselves. */
+   Nothing is typed in by hand: Instagram's cost comes from Meta's receipts, the rest from the statistics and the accounts. */
 const ADS = { tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook', apple: 'Apple Ads' };
-const AD_WORDS = { visits: { apple: 'Taps on the ad' }, views: { apple: 'Times the ad was shown' } };
 const PEG = 3.6725; // dirhams in a dollar (fixed rate)
 let promos = null;
 const aed = (p, v) => (v === null ? null : p.currency === 'USD' ? v * PEG : v);
@@ -777,42 +812,51 @@ async function changePromo(body, done) {
   }
   if (view === 'promos') drawPromos($('view-promos'));
 }
+// A TikTok film seen far more often than the others was promoted: TikTok tells nobody else, so it is read from the views.
+function seenPromos() {
+  const listed = new Set(promos.filter((p) => p.platform === 'tiktok').map((p) => p.post)), films = (world.report?.videos || []).filter((v) => v.tiktok?.v);
+  const usual = middle(films.filter((v) => !listed.has(v.id)).map((v) => v.tiktok.v));
+  return films.filter((v) => !listed.has(v.id) && v.tiktok.v >= 5000 && v.tiktok.v >= usual * 20).map((v) => ({
+    id: `seen-${v.id}`, seen: true, platform: 'tiktok', post: v.id, name: v.name, on: true, start: dubaiDay(stamp(v.tiktok.at) || Date.now()), days: 1, currency: 'AED', tag: '', note: '', budget: null, spent: null, views: null, visits: null, installs: null, followers: null,
+  }));
+}
+// How often people saw it: Meta's own count for Instagram, the film's views on TikTok.
+const reached = (p) => (p.platform === 'instagram' ? p.views : p.platform === 'apple' ? null : filmViews(p));
 function promoCard(p, usual) {
   const state = promoState(p), live = filmViews(p), cost = aed(p, p.spent), fact = (name, value, note) => el('div', {}, el('dt', {}, name), el('dd', {}, value, note ? el('small', {}, note) : null));
-  const facts = [], word = (k, other) => AD_WORDS[k][p.platform] || other;
+  const facts = [], saw = reached(p);
   if (state !== 'planned') {
-    facts.push(fact('Spent', own(p, p.spent), p.budget !== null ? `of ${own(p, p.budget)}` : ''));
-    if (live !== null) facts.push(fact('Film views', n(live), usual ? `a usual film: ${n(usual)}` : 'paid and free'));
-    facts.push(fact(word('views', 'Paid views'), n(p.views)), fact(word('visits', 'Website visits'), n(p.visits), p.visits && cost !== null ? `${money(cost / p.visits)} each` : ''));
     if (p.platform === 'apple') {
-      const got = world.report?.apple;
-      facts.push(fact('Installs from the ad', n(p.installs), p.installs && cost !== null ? `${money(cost / p.installs)} each` : ''));
+      const got = world.report?.apple, came = people.filter((x) => x.ad).length;
+      facts.push(fact('Budget', own(p, p.budget), 'the spending is only shown in Apple Ads'));
       if (got?.connected) facts.push(fact('App Store downloads', n(sum(got.daily.filter((d) => d.d >= p.start && d.d <= lastDay(p)), (d) => d.n)), `all sources, to ${shortDay(got.upTo)}`));
+      if (came) facts.push(fact('Accounts from the ad', n(came), 'reported by Apple'));
     } else {
-      const heard = joinedFor(p).filter((x) => x.foundVia === p.platform).length, link = fromLink(p);
-      facts.push(fact('Followers gained', n(p.followers)), fact(`Said "${ADS[p.platform]}"`, n(heard), 'new accounts'));
-      if (p.tag) facts.push(fact('Came by the link', n(link.length), `Android only${link.some(pays) ? `, ${link.filter(pays).length} paying` : ''}`));
+      facts.push(fact('Spent', p.spent === null ? 'Not shared' : own(p, p.spent), p.receipt ? 'tax included' : p.spent === null ? 'TikTok shows it only in its app' : ''));
+      if (saw !== null) facts.push(fact(p.platform === 'instagram' ? 'Times the ad was shown' : 'Film views', n(saw), p.platform === 'instagram' ? '' : usual ? `a usual film: ${n(usual)}` : 'paid and free'));
+      if (cost !== null && saw) facts.push(fact('Cost of 1,000 views', money(cost / saw * 1000)));
+      if (p.platform === 'instagram' && live !== null) facts.push(fact('Free views', n(live), 'without the ad'));
+      if (p.tag) { const link = fromLink(p); facts.push(fact('Came by the link', n(link.length), `Android only${link.some(pays) ? `, ${link.filter(pays).length} paying` : ''}`)); }
+      if (!p.seen && !p.receipt) facts.push(fact(`Said "${ADS[p.platform]}"`, n(joinedFor(p).filter((x) => x.foundVia === p.platform).length), 'new accounts'));
     }
   }
-  const missing = state !== 'planned' && (p.visits === null || p.spent === null);
   const head = p.post ? el('img', { src: `${world.media}/thumbs/${p.post}.jpg`, alt: '', loading: 'lazy', width: 78, height: 112 }) : el('span', { class: `adface ${p.platform}`, 'aria-hidden': 'true' }, ADS[p.platform][0]);
-  const last = lastDay(p), when = p.start === last ? shortDay(p.start) : `${shortDay(p.start)} to ${shortDay(last)}`;
+  const last = lastDay(p), when = p.seen ? `posted ${shortDay(p.start)}` : p.start === last ? shortDay(p.start) : `${shortDay(p.start)} to ${shortDay(last)}`;
+  const note = p.seen ? 'Found by its views: far more than any film without an ad' : p.receipt ? `From Meta's receipts, to ${shortDay(p.receipt)}` : p.note;
+  const [label, tone] = p.receipt || p.seen ? ['Paid', 'good'] : { planned: ['Planned', 'warn'], running: ['Running', 'good'], ended: ['Ended', ''] }[state];
   return el('li', { class: `promo ${p.platform}` }, el('div', { class: 'promohead' }, head, el('div', {},
-      el('small', {}, `${ADS[p.platform]} · ${when}`), el('b', { dir: 'auto' }, p.name),
-      el('span', { class: `pill ${state === 'running' ? 'good' : state === 'planned' ? 'warn' : ''}` }, { planned: 'Planned', running: 'Running', ended: 'Ended' }[state]),
-      p.note || state === 'planned' ? el('small', {}, [p.note, state === 'planned' && p.budget !== null ? `Budget ${own(p, p.budget)}` : ''].filter(Boolean).join(' · ')) : null)),
+      el('small', {}, `${ADS[p.platform]} · ${when}`), el('b', { dir: 'auto' }, p.name), el('span', { class: `pill ${tone}` }, label),
+      note || state === 'planned' ? el('small', {}, [note, state === 'planned' && p.budget !== null ? `Budget ${own(p, p.budget)}` : ''].filter(Boolean).join(' · ')) : null)),
     facts.length ? el('dl', { class: 'facts' }, ...facts) : null,
-    missing ? el('p', { class: 'pill warn' }, `Needs the figures from ${ADS[p.platform]}`) : null,
     p.tag && state !== 'ended' ? copyButton(`https://dayhive.online/get/?c=${p.tag}`) : null,
-    state === 'planned' ? el('div', { class: 'two' }, el('button', { class: 'ghost', onclick: () => editPromo(p) }, 'Edit'), el('button', { onclick: () => changePromo({ do: 'save', ...p, on: true, start: dubaiDay(Date.now()) }, 'Marked as started today') }, 'It has started'))
-      : el('button', { class: missing ? '' : 'ghost', onclick: () => editPromo(p) }, 'Enter results'));
+    state === 'planned' ? el('div', { class: 'two' }, el('button', { class: 'ghost', onclick: () => editPromo(p) }, 'Edit'), el('button', { onclick: () => changePromo({ do: 'save', ...p, on: true, start: dubaiDay(Date.now()) }, 'Marked as started today') }, 'It has started')) : null);
 }
 function drawPromos(box) {
-  const begun = promos.filter((p) => promoState(p) !== 'planned'), order = { running: 0, ended: 1, planned: 2 };
-  const sorted = [...promos].sort((a, b) => order[promoState(a)] - order[promoState(b)] || (promoState(a) === 'ended' ? b.start.localeCompare(a.start) : a.start.localeCompare(b.start)));
-  const paid = new Set(promos.map((p) => p.post)), usual = (pf) => middle((world.report?.videos || []).filter((v) => v[pf] && !paid.has(v.id)).map((v) => v[pf].v ?? 0));
+  const all = [...promos, ...seenPromos()], begun = all.filter((p) => promoState(p) !== 'planned'), order = { running: 0, ended: 1, planned: 2 };
+  const sorted = [...all].sort((a, b) => order[promoState(a)] - order[promoState(b)] || (promoState(a) === 'planned' ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start)));
+  const usual = (pf) => { const paid = new Set(begun.filter((p) => p.platform === pf).map((p) => p.post)); return middle((world.report?.videos || []).filter((v) => v[pf] && !paid.has(v.id)).map((v) => v[pf].v ?? 0)); };
   const known = begun.filter((p) => p.spent !== null), spent = sum(known, (p) => aed(p, p.spent)), from = begun.map((p) => p.start).sort()[0];
-  const visited = begun.filter((p) => p.visits !== null), visits = sum(visited, (p) => p.visits), priced = visited.filter((p) => p.spent !== null && p.visits);
+  const saw = begun.filter((p) => reached(p)), priced = saw.filter((p) => p.spent !== null);
   const tile = (tone, name, value, note) => el('div', { class: `kpi ${tone}` }, el('span', {}, name), el('b', {}, value), el('small', {}, note));
   const wait = begun.length - known.length, lastDays = Array.from({ length: 14 }, (_, i) => plusDays(dubaiDay(Date.now()), i - 13));
   const since = from ? people.filter((x) => dubaiDay(stamp(x.joined)) >= from) : [];
@@ -821,16 +865,18 @@ function drawPromos(box) {
   const store = (world.report?.apple?.daily || []).slice(-14).map((d) => row(d.d, d.n, 'downloads'));
   const totals = (world.days || []).filter((d) => d.p?.tiktok), gained = totals.slice(1).map((d, i) => row(d.d, Math.max(0, d.p.tiktok[1] - totals[i].p.tiktok[1]), 'views')).slice(-14);
   const ads = from ? `The first ad started on ${shortDay(from)}` : '';
+  // One line per platform, so that they can be compared.
+  const sums = Object.keys(ADS).map((pf) => { const mine = begun.filter((p) => p.platform === pf), paid = mine.filter((p) => p.spent !== null); return [pf, mine.length, paid.length ? sum(paid, (p) => aed(p, p.spent)) : null, mine.length - paid.length, sum(mine, (p) => reached(p) || 0)]; }).filter((x) => x[1]);
   fill(box, el('h1', {}, 'Promotions'),
-    el('p', { class: 'soft' }, 'Paid ads only. Film views, downloads and new accounts fill in by themselves. Spending, visits and taps come from the ad apps: type them in with "Enter results".'),
+    el('p', { class: 'soft' }, 'Every paid ad, filled in for you. Instagram comes from Meta\'s receipts. TikTok and Apple Ads show what you spent only in their own apps, so those ads are measured by views, downloads and new accounts.'),
     el('div', { class: 'kpis four' },
-      tile('k-active', 'Spent so far', known.length ? money(spent) : '–', wait ? `${wait} not entered yet` : known.length ? `about $${(spent / PEG).toFixed(2)}` : ''),
-      tile('k-views', 'Visits and taps', visited.length ? n(visits) : '–', priced.length ? `${money(sum(priced, (p) => aed(p, p.spent)) / sum(priced, (p) => p.visits))} each` : 'not entered yet'),
+      tile('k-active', 'Known spending', known.length ? money(spent) : '–', wait ? `${wait} ${wait === 1 ? 'ad does' : 'ads do'} not share the cost` : `about $${(spent / PEG).toFixed(2)}`),
+      tile('k-views', 'Views on paid films', n(sum(saw, reached)), priced.length ? `${money(sum(priced, (p) => aed(p, p.spent)) / sum(priced, reached) * 1000)} for 1,000, where the cost is known` : ''),
       tile('k-users', 'New accounts', n(since.length), from ? `from all sources since ${shortDay(from)}` : ''),
       tile('k-paying', 'Now paying', n(since.filter(pays).length), 'of those new accounts')),
-    el('button', { class: 'addpromo', onclick: () => editPromo(null) }, 'Add a promotion'),
+    sums.length ? panel('By platform', '', el('ul', { class: 'adsums' }, ...sums.map(([pf, count, cost, unknown, views]) => el('li', {}, el('b', {}, ADS[pf]), el('span', {}, `${count} ${count === 1 ? 'ad' : 'ads'}`),
+      el('span', {}, cost === null ? 'Cost not shared' : `${money(cost)}${unknown ? ` + ${unknown} not shared` : ''}`), el('span', {}, views ? `${n(views)} views` : 'Views not shared'))))) : null,
     el('ul', { class: 'promos' }, ...sorted.map((p) => promoCard(p, usual(p.platform)))),
-    promos.length ? null : el('p', { class: 'empty' }, 'No promotions yet.'),
     el('div', { class: 'grid' },
       panel('New accounts each day', ads, ...bars(joined, 2)),
       gained.length ? panel('TikTok views gained each day', ads, ...bars(gained, 2)) : null,
@@ -844,36 +890,29 @@ function editPromo(p) {
   const films = [...(world.plan || [])].sort((a, b) => b.n - a.n);
   const f = {
     platform: pick(Object.entries(ADS), made.platform), post: pick([['', 'No film'], ...films.map((x) => [x.id, `${x.n}. ${x.name}`])], made.post || ''),
-    name: el('input', { type: 'text', maxLength: 120, value: made.name, dir: 'auto' }), on: el('input', { type: 'checkbox', checked: made.on }), start: el('input', { type: 'date', value: made.start }), days: el('input', { type: 'number', min: 1, max: 365, step: 1, value: made.days }),
-    currency: pick([['AED', 'AED'], ['USD', 'USD']], made.currency), budget: figure(made.budget), spent: figure(made.spent), views: figure(made.views), visits: figure(made.visits),
-    installs: figure(made.installs), followers: figure(made.followers), tag: el('input', { type: 'text', maxLength: 40, value: made.tag, placeholder: 'tt-goingup', autocapitalize: 'off' }), note: el('input', { type: 'text', maxLength: 300, value: made.note, dir: 'auto' }),
+    name: el('input', { type: 'text', maxLength: 120, value: made.name, dir: 'auto' }), start: el('input', { type: 'date', value: made.start }), days: el('input', { type: 'number', min: 1, max: 365, step: 1, value: made.days }),
+    currency: pick([['AED', 'AED'], ['USD', 'USD']], made.currency), budget: figure(made.budget), tag: el('input', { type: 'text', maxLength: 40, value: made.tag, placeholder: 'tt-goingup', autocapitalize: 'off' }), note: el('input', { type: 'text', maxLength: 300, value: made.note, dir: 'auto' }),
   };
   const label = (t, field) => el('label', {}, t, field), two = (...kids) => el('div', { class: 'two' }, ...kids);
-  const views = label('', f.views), visitsLabel = label('', f.visits), installs = label('Installs', f.installs), followers = label('Followers gained', f.followers), film = label('Film', f.post), tag = label('Link tag (optional)', f.tag);
-  const suit = () => {
-    const apple = f.platform.value === 'apple';
-    views.firstChild.data = apple ? AD_WORDS.views.apple : 'Paid views'; visitsLabel.firstChild.data = apple ? AD_WORDS.visits.apple : 'Website visits';
-    installs.hidden = !apple; followers.hidden = tag.hidden = film.hidden = apple;
-  };
-  views.prepend(''); visitsLabel.prepend(''); suit(); f.platform.addEventListener('change', suit);
+  const film = label('Film', f.post), tag = label('Link tag (optional)', f.tag);
+  const suit = () => { film.hidden = tag.hidden = f.platform.value === 'apple'; };
+  suit(); f.platform.addEventListener('change', suit);
   f.post.addEventListener('change', () => { const x = films.find((v) => v.id === f.post.value); if (x && (!f.name.value || films.some((v) => v.name === f.name.value))) f.name.value = x.name; });
-  const about = el('details', { open: !p || promoState(p) === 'planned' }, el('summary', {}, 'About the promotion'), two(label('Where', f.platform), label('Currency', f.currency)), film, label('Name', f.name), two(label('Starts', f.start), label('Days', f.days)), label('Budget', f.budget), el('label', { class: 'tick' }, f.on, 'The ad has started'), tag, label('Note', f.note));
-  const results = el('div', { class: 'results' }, el('b', {}, 'Results'), two(label('Spent', f.spent), visitsLabel), two(views, installs, followers));
+  const fields = [two(label('Where', f.platform), label('Currency', f.currency)), film, label('Name', f.name), two(label('Starts', f.start), label('Days', f.days)), label('Budget', f.budget), tag, label('Note', f.note)];
   const drop = p ? el('button', { type: 'button', class: 'ghost small', onclick: () => { $('ask').close(); ask({ heading: 'Remove this promotion?', text: `"${p.name}" and its figures leave this page. The ad itself is not stopped.`, yes: 'Remove', danger: true, check() { changePromo({ do: 'remove', id: p.id }, 'Removed'); } }); } }, 'Remove') : null;
   ask({
-    heading: p ? p.name : 'Add a promotion', text: 'Leave a figure empty if you do not know it yet.', yes: 'Save',
-    fields: [...(about.open ? [about, results] : [results, about]), ...(drop ? [drop] : [])],
+    heading: p ? p.name : 'Add a promotion', text: 'What you plan to pay for.', yes: 'Save',
+    fields: [...fields, ...(drop ? [drop] : [])],
     check() {
       const apple = f.platform.value === 'apple', value = (x) => (x.value === '' ? null : Number(x.value));
-      const bad = [f.spent, f.budget, f.views, f.visits, f.installs, f.followers].some((x) => x.validity.badInput || value(x) < 0);
-      if (bad) return 'Use plain numbers, for example 34.02.';
-      if (!f.name.value.trim()) { about.open = true; return 'Write a name first.'; }
-      if (!f.start.value || !(Number(f.days.value) >= 1)) { about.open = true; return 'Choose the day it starts and how many days it runs.'; }
+      if (f.budget.validity.badInput || value(f.budget) < 0) return 'Use plain numbers, for example 34.02.';
+      if (!f.name.value.trim()) return 'Write a name first.';
+      if (!f.start.value || !(Number(f.days.value) >= 1)) return 'Choose the day it starts and how many days it runs.';
       const t = f.tag.value.trim().toLowerCase();
-      if (!/^[a-z0-9-]*$/.test(t)) { about.open = true; return 'The link tag may hold letters, numbers and dashes.'; }
+      if (!/^[a-z0-9-]*$/.test(t)) return 'The link tag may hold letters, numbers and dashes.';
       changePromo({
-        do: 'save', ...(p ? { id: p.id } : {}), platform: f.platform.value, post: apple ? null : f.post.value || null, name: f.name.value, on: f.on.checked, start: f.start.value, days: Number(f.days.value), currency: f.currency.value, tag: apple ? '' : t, note: f.note.value,
-        budget: value(f.budget), spent: value(f.spent), views: value(f.views), visits: value(f.visits), installs: apple ? value(f.installs) : null, followers: apple ? null : value(f.followers),
+        do: 'save', ...made, platform: f.platform.value, post: apple ? null : f.post.value || null, name: f.name.value, start: f.start.value, days: Number(f.days.value), currency: f.currency.value, tag: apple ? '' : t, note: f.note.value,
+        budget: value(f.budget),
       }, 'Saved');
     },
   });

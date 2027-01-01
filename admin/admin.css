@@ -574,3 +574,21 @@ button.small { min-height: 38px; padding: 6px 18px; border-radius: 99px; }
   .mailhead .acts2 button { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .task .what b { transition: none; } }
+
+/* the country on a person's row, and the full list of countries */
+.who .land { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.land i { flex: none; min-width: 26px; padding: 1px 5px; border-radius: 6px; background: var(--tint); color: inherit; font: 700 10.5px/1.5 Plex, sans-serif; letter-spacing: .04em; text-align: center; }
+.land.none { opacity: .7; }
+.lands > button.others { display: grid; grid-template-columns: 30px minmax(0, 132px) 1fr 34px 38px; gap: 10px; align-items: center; width: 100%; min-height: 40px; margin: -4px 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: 10px; box-shadow: none; }
+.lands .others .cname { text-decoration: underline; text-underline-offset: 3px; }
+.lands .others .cname::after { content: " ▾"; }
+.lands .others[aria-expanded="true"] .cname::after { content: " ▴"; }
+.lands > [hidden] { display: none; }
+@media (max-width: 520px) { .lands > button.others { grid-template-columns: 24px minmax(0, 1fr) 1fr 30px; } }
+/* promotions: one line per platform */
+.adsums { list-style: none; padding: 0; margin: 12px 0 0; }
+.adsums li { display: grid; grid-template-columns: 1fr .6fr 1.5fr 1.2fr; gap: 4px 14px; padding: 10px 0; border-top: 1px solid var(--tint); font-variant-numeric: tabular-nums; }
+.adsums li:first-child { border-top: 0; }
+.promos { margin-top: 20px; }
+@media (max-width: 560px) { .adsums li { grid-template-columns: 1fr 1fr; } .adsums li > :nth-child(even) { text-align: right; } }
+.kpis + .panel { margin-top: 20px; }
