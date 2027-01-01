@@ -284,7 +284,7 @@ async function load() {
   draw();
   if (openId && $('person').open) { if (people.some((p) => p.id === openId)) drawPerson(); else $('person').close(); }
   payments(); // the list does not wait for these
-  world = null; checkReviews(); checkTasks(); // the menu shows new reviews and due tasks on every page
+  world = null; promos = null; checkReviews(); checkTasks(); // the menu shows new reviews and due tasks on every page
   if (!['users', 'reviews', 'tasks'].includes(view)) drawView();
 }
 async function payments() {
@@ -300,7 +300,7 @@ async function payments() {
   } catch { $('paynote').textContent = 'Payments could not be checked just now. Press Refresh to try again.'; }
   if (!people.length) return;
   draw();
-  if (view === 'stats' || view === 'mail') drawView();
+  if (view === 'stats' || view === 'mail' || view === 'promos') drawView();
   if (openId && $('person').open) drawPerson();
 }
 function shown() {
@@ -489,7 +489,7 @@ $('bulk').addEventListener('click', (e) => {
 });
 
 /* ---------- the side menu and its pages ---------- */
-const VIEWS = { tasks: 'Tasks', users: 'Users', mail: 'Follow up', stats: 'Statistics', reviews: 'Reviews', plan: 'Posting plan' };
+const VIEWS = { tasks: 'Tasks', users: 'Users', mail: 'Follow up', stats: 'Statistics', promos: 'Promotions', reviews: 'Reviews', plan: 'Posting plan' };
 let view = 'users', world = null, tab = 'next';
 const small = matchMedia('(max-width: 900px)');
 function menu(open) { $('app').classList.toggle('shut', !open); $('menu').setAttribute('aria-expanded', String(open)); }
@@ -522,7 +522,7 @@ async function drawView() {
     }
   }
   if (now !== view) return;
-  if (view === 'stats') { drawStats(box); if (reportAge() > 2 * 60000) refreshStats(); } else if (view === 'plan') drawPlan(box);
+  if (view === 'stats') { drawStats(box); if (reportAge() > 2 * 60000) refreshStats(); } else if (view === 'plan') drawPlan(box); else if (view === 'promos') loadPromos(box);
 }
 
 /* ---------- statistics ---------- */
@@ -740,6 +740,144 @@ function drawPost(p) {
   $('person').showModal(); $('person').scrollTop = 0;
 }
 $('person').addEventListener('close', () => { openId = ''; $('pbody').replaceChildren(); document.body.append($('toast')); });
+
+/* ---------- paid promotions ----------
+   The ad apps' own figures are typed in here. Views of the film, downloads and new accounts are added by themselves. */
+const ADS = { tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook', apple: 'Apple Ads' };
+const AD_WORDS = { visits: { apple: 'Taps on the ad' }, views: { apple: 'Times the ad was shown' } };
+const PEG = 3.6725; // dirhams in a dollar (fixed rate)
+let promos = null;
+const aed = (p, v) => (v === null ? null : p.currency === 'USD' ? v * PEG : v);
+const money = (v) => (v === null ? '–' : `AED ${v.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const own = (p, v) => (v === null ? '–' : `${p.currency === 'USD' ? '$' : 'AED '}${v.toLocaleString('en', { maximumFractionDigits: 2 })}`);
+const dubaiDay = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
+const plusDays = (d, k) => new Date(Date.parse(d) + k * DAY).toISOString().slice(0, 10);
+const lastDay = (p) => plusDays(p.start, p.days - 1);
+// Planned until the owner says it has started: a date alone does not start an ad.
+const promoState = (p) => { const now = dubaiDay(Date.now()); return !p.on || now < p.start ? 'planned' : now > lastDay(p) ? 'ended' : 'running'; };
+const filmViews = (p) => world.report?.videos?.find((v) => v.id === p.post)?.[p.platform]?.v ?? null;
+const middle = (list) => (list.length ? [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] : null);
+// People who joined while it ran, or in the three days after.
+const joinedFor = (p) => people.filter((x) => { const d = dubaiDay(stamp(x.joined)); return d >= p.start && d <= plusDays(lastDay(p), 3); });
+const fromLink = (p) => (p.tag ? people.filter((x) => x.source?.split(' / ')[1] === p.tag) : []);
+async function loadPromos(box) {
+  if (!promos) {
+    try { ({ promos } = await api({ action: 'promos' })); } catch (e) {
+      if (e.status === 401) return leave(e.why || 'Please sign in again.');
+      if (view === 'promos') box.replaceChildren(el('h1', {}, 'Promotions'), el('p', { class: 'empty' }, 'The promotions could not be loaded. Press Refresh to try again.'));
+      return;
+    }
+  }
+  if (view === 'promos') drawPromos(box);
+}
+async function changePromo(body, done) {
+  try { ({ promos } = await api({ action: 'promo', ...body })); toast(done); } catch (e) {
+    if (e.status === 401) return leave(e.why || 'Please sign in again.');
+    toast(e.message, true);
+  }
+  if (view === 'promos') drawPromos($('view-promos'));
+}
+function promoCard(p, usual) {
+  const state = promoState(p), live = filmViews(p), cost = aed(p, p.spent), fact = (name, value, note) => el('div', {}, el('dt', {}, name), el('dd', {}, value, note ? el('small', {}, note) : null));
+  const facts = [], word = (k, other) => AD_WORDS[k][p.platform] || other;
+  if (state !== 'planned') {
+    facts.push(fact('Spent', own(p, p.spent), p.budget !== null ? `of ${own(p, p.budget)}` : ''));
+    if (live !== null) facts.push(fact('Film views', n(live), usual ? `a usual film: ${n(usual)}` : 'paid and free'));
+    facts.push(fact(word('views', 'Paid views'), n(p.views)), fact(word('visits', 'Website visits'), n(p.visits), p.visits && cost !== null ? `${money(cost / p.visits)} each` : ''));
+    if (p.platform === 'apple') {
+      const got = world.report?.apple;
+      facts.push(fact('Installs from the ad', n(p.installs), p.installs && cost !== null ? `${money(cost / p.installs)} each` : ''));
+      if (got?.connected) facts.push(fact('App Store downloads', n(sum(got.daily.filter((d) => d.d >= p.start && d.d <= lastDay(p)), (d) => d.n)), `all sources, to ${shortDay(got.upTo)}`));
+    } else {
+      const heard = joinedFor(p).filter((x) => x.foundVia === p.platform).length, link = fromLink(p);
+      facts.push(fact('Followers gained', n(p.followers)), fact(`Said "${ADS[p.platform]}"`, n(heard), 'new accounts'));
+      if (p.tag) facts.push(fact('Came by the link', n(link.length), `Android only${link.some(pays) ? `, ${link.filter(pays).length} paying` : ''}`));
+    }
+  }
+  const missing = state !== 'planned' && (p.visits === null || p.spent === null);
+  const head = p.post ? el('img', { src: `${world.media}/thumbs/${p.post}.jpg`, alt: '', loading: 'lazy', width: 78, height: 112 }) : el('span', { class: `adface ${p.platform}`, 'aria-hidden': 'true' }, ADS[p.platform][0]);
+  const last = lastDay(p), when = p.start === last ? shortDay(p.start) : `${shortDay(p.start)} to ${shortDay(last)}`;
+  return el('li', { class: `promo ${p.platform}` }, el('div', { class: 'promohead' }, head, el('div', {},
+      el('small', {}, `${ADS[p.platform]} · ${when}`), el('b', { dir: 'auto' }, p.name),
+      el('span', { class: `pill ${state === 'running' ? 'good' : state === 'planned' ? 'warn' : ''}` }, { planned: 'Planned', running: 'Running', ended: 'Ended' }[state]),
+      p.note || state === 'planned' ? el('small', {}, [p.note, state === 'planned' && p.budget !== null ? `Budget ${own(p, p.budget)}` : ''].filter(Boolean).join(' · ')) : null)),
+    facts.length ? el('dl', { class: 'facts' }, ...facts) : null,
+    missing ? el('p', { class: 'pill warn' }, `Needs the figures from ${ADS[p.platform]}`) : null,
+    p.tag && state !== 'ended' ? copyButton(`https://dayhive.online/get/?c=${p.tag}`) : null,
+    state === 'planned' ? el('div', { class: 'two' }, el('button', { class: 'ghost', onclick: () => editPromo(p) }, 'Edit'), el('button', { onclick: () => changePromo({ do: 'save', ...p, on: true, start: dubaiDay(Date.now()) }, 'Marked as started today') }, 'It has started'))
+      : el('button', { class: missing ? '' : 'ghost', onclick: () => editPromo(p) }, 'Enter results'));
+}
+function drawPromos(box) {
+  const begun = promos.filter((p) => promoState(p) !== 'planned'), order = { running: 0, ended: 1, planned: 2 };
+  const sorted = [...promos].sort((a, b) => order[promoState(a)] - order[promoState(b)] || (promoState(a) === 'ended' ? b.start.localeCompare(a.start) : a.start.localeCompare(b.start)));
+  const paid = new Set(promos.map((p) => p.post)), usual = (pf) => middle((world.report?.videos || []).filter((v) => v[pf] && !paid.has(v.id)).map((v) => v[pf].v ?? 0));
+  const known = begun.filter((p) => p.spent !== null), spent = sum(known, (p) => aed(p, p.spent)), from = begun.map((p) => p.start).sort()[0];
+  const visited = begun.filter((p) => p.visits !== null), visits = sum(visited, (p) => p.visits), priced = visited.filter((p) => p.spent !== null && p.visits);
+  const tile = (tone, name, value, note) => el('div', { class: `kpi ${tone}` }, el('span', {}, name), el('b', {}, value), el('small', {}, note));
+  const wait = begun.length - known.length, lastDays = Array.from({ length: 14 }, (_, i) => plusDays(dubaiDay(Date.now()), i - 13));
+  const since = from ? people.filter((x) => dubaiDay(stamp(x.joined)) >= from) : [];
+  const row = (d, v, what) => [String(+d.slice(8)), v, `${shortDay(d)}: ${n(v)} ${what}`];
+  const joined = lastDays.map((d) => row(d, people.filter((x) => dubaiDay(stamp(x.joined)) === d).length, 'new accounts'));
+  const store = (world.report?.apple?.daily || []).slice(-14).map((d) => row(d.d, d.n, 'downloads'));
+  const totals = (world.days || []).filter((d) => d.p?.tiktok), gained = totals.slice(1).map((d, i) => row(d.d, Math.max(0, d.p.tiktok[1] - totals[i].p.tiktok[1]), 'views')).slice(-14);
+  const ads = from ? `The first ad started on ${shortDay(from)}` : '';
+  fill(box, el('h1', {}, 'Promotions'),
+    el('p', { class: 'soft' }, 'Paid ads only. Film views, downloads and new accounts fill in by themselves. Spending, visits and taps come from the ad apps: type them in with "Enter results".'),
+    el('div', { class: 'kpis four' },
+      tile('k-active', 'Spent so far', known.length ? money(spent) : '–', wait ? `${wait} not entered yet` : known.length ? `about $${(spent / PEG).toFixed(2)}` : ''),
+      tile('k-views', 'Visits and taps', visited.length ? n(visits) : '–', priced.length ? `${money(sum(priced, (p) => aed(p, p.spent)) / sum(priced, (p) => p.visits))} each` : 'not entered yet'),
+      tile('k-users', 'New accounts', n(since.length), from ? `from all sources since ${shortDay(from)}` : ''),
+      tile('k-paying', 'Now paying', n(since.filter(pays).length), 'of those new accounts')),
+    el('button', { class: 'addpromo', onclick: () => editPromo(null) }, 'Add a promotion'),
+    el('ul', { class: 'promos' }, ...sorted.map((p) => promoCard(p, usual(p.platform)))),
+    promos.length ? null : el('p', { class: 'empty' }, 'No promotions yet.'),
+    el('div', { class: 'grid' },
+      panel('New accounts each day', ads, ...bars(joined, 2)),
+      gained.length ? panel('TikTok views gained each day', ads, ...bars(gained, 2)) : null,
+      store.length ? panel('App Store downloads each day', `${ads}. Apple's figures are a day or two late`, ...bars(store, 2)) : null),
+    el('a', { class: 'more', href: 'https://app-ads.apple.com/', target: '_blank', rel: 'noopener noreferrer' }, 'Open Apple Ads ↗'));
+}
+function editPromo(p) {
+  const made = { platform: 'tiktok', post: null, name: '', on: false, start: dubaiDay(Date.now()), days: 2, currency: 'AED', tag: '', note: '', budget: null, spent: null, views: null, visits: null, installs: null, followers: null, ...p };
+  const pick = (options, value) => { const s = el('select', {}, ...options.map(([v, t]) => el('option', { value: v }, t))); s.value = value; return s; };
+  const figure = (v) => el('input', { type: 'number', min: 0, step: 'any', inputMode: 'decimal', value: v ?? '' });
+  const films = [...(world.plan || [])].sort((a, b) => b.n - a.n);
+  const f = {
+    platform: pick(Object.entries(ADS), made.platform), post: pick([['', 'No film'], ...films.map((x) => [x.id, `${x.n}. ${x.name}`])], made.post || ''),
+    name: el('input', { type: 'text', maxLength: 120, value: made.name, dir: 'auto' }), on: el('input', { type: 'checkbox', checked: made.on }), start: el('input', { type: 'date', value: made.start }), days: el('input', { type: 'number', min: 1, max: 365, step: 1, value: made.days }),
+    currency: pick([['AED', 'AED'], ['USD', 'USD']], made.currency), budget: figure(made.budget), spent: figure(made.spent), views: figure(made.views), visits: figure(made.visits),
+    installs: figure(made.installs), followers: figure(made.followers), tag: el('input', { type: 'text', maxLength: 40, value: made.tag, placeholder: 'tt-goingup', autocapitalize: 'off' }), note: el('input', { type: 'text', maxLength: 300, value: made.note, dir: 'auto' }),
+  };
+  const label = (t, field) => el('label', {}, t, field), two = (...kids) => el('div', { class: 'two' }, ...kids);
+  const views = label('', f.views), visitsLabel = label('', f.visits), installs = label('Installs', f.installs), followers = label('Followers gained', f.followers), film = label('Film', f.post), tag = label('Link tag (optional)', f.tag);
+  const suit = () => {
+    const apple = f.platform.value === 'apple';
+    views.firstChild.data = apple ? AD_WORDS.views.apple : 'Paid views'; visitsLabel.firstChild.data = apple ? AD_WORDS.visits.apple : 'Website visits';
+    installs.hidden = !apple; followers.hidden = tag.hidden = film.hidden = apple;
+  };
+  views.prepend(''); visitsLabel.prepend(''); suit(); f.platform.addEventListener('change', suit);
+  f.post.addEventListener('change', () => { const x = films.find((v) => v.id === f.post.value); if (x && (!f.name.value || films.some((v) => v.name === f.name.value))) f.name.value = x.name; });
+  const about = el('details', { open: !p || promoState(p) === 'planned' }, el('summary', {}, 'About the promotion'), two(label('Where', f.platform), label('Currency', f.currency)), film, label('Name', f.name), two(label('Starts', f.start), label('Days', f.days)), label('Budget', f.budget), el('label', { class: 'tick' }, f.on, 'The ad has started'), tag, label('Note', f.note));
+  const results = el('div', { class: 'results' }, el('b', {}, 'Results'), two(label('Spent', f.spent), visitsLabel), two(views, installs, followers));
+  const drop = p ? el('button', { type: 'button', class: 'ghost small', onclick: () => { $('ask').close(); ask({ heading: 'Remove this promotion?', text: `"${p.name}" and its figures leave this page. The ad itself is not stopped.`, yes: 'Remove', danger: true, check() { changePromo({ do: 'remove', id: p.id }, 'Removed'); } }); } }, 'Remove') : null;
+  ask({
+    heading: p ? p.name : 'Add a promotion', text: 'Leave a figure empty if you do not know it yet.', yes: 'Save',
+    fields: [...(about.open ? [about, results] : [results, about]), ...(drop ? [drop] : [])],
+    check() {
+      const apple = f.platform.value === 'apple', value = (x) => (x.value === '' ? null : Number(x.value));
+      const bad = [f.spent, f.budget, f.views, f.visits, f.installs, f.followers].some((x) => x.validity.badInput || value(x) < 0);
+      if (bad) return 'Use plain numbers, for example 34.02.';
+      if (!f.name.value.trim()) { about.open = true; return 'Write a name first.'; }
+      if (!f.start.value || !(Number(f.days.value) >= 1)) { about.open = true; return 'Choose the day it starts and how many days it runs.'; }
+      const t = f.tag.value.trim().toLowerCase();
+      if (!/^[a-z0-9-]*$/.test(t)) { about.open = true; return 'The link tag may hold letters, numbers and dashes.'; }
+      changePromo({
+        do: 'save', ...(p ? { id: p.id } : {}), platform: f.platform.value, post: apple ? null : f.post.value || null, name: f.name.value, on: f.on.checked, start: f.start.value, days: Number(f.days.value), currency: f.currency.value, tag: apple ? '' : t, note: f.note.value,
+        budget: value(f.budget), spent: value(f.spent), views: value(f.views), visits: value(f.visits), installs: apple ? value(f.installs) : null, followers: apple ? null : value(f.followers),
+      }, 'Saved');
+    },
+  });
+}
 
 /* ---------- store reviews ----------
    Read from Google Play and the App Store by the server; a reply is posted there and shows publicly on the store.

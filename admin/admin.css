@@ -307,6 +307,33 @@ tr:last-child td { border-bottom: 0; }
 a { color: var(--p); }
 .more { display: inline-block; margin-top: 18px; font-weight: 600; }
 
+/* promotions */
+.kpis.four { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 900px) { .kpis.four { grid-template-columns: 1fr 1fr; } .kpis.four .kpi.kpi { grid-column: auto; } }
+.addpromo { margin: 20px 0 14px; }
+.promos { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); align-items: start; gap: 14px; margin-bottom: 20px; }
+.promo { --ad: #0d9488; display: flex; flex-direction: column; gap: 14px; background: var(--card); border-radius: 20px; border-top: 4px solid var(--ad); padding: 16px; box-shadow: 0 1px 2px rgba(40, 36, 110, .07); min-width: 0; }
+.promo.instagram { --ad: #c13584; } .promo.facebook { --ad: #1877f2; } .promo.apple { --ad: #64748b; }
+.promohead { display: grid; grid-template-columns: 78px 1fr; gap: 14px; align-items: center; }
+.promohead img { width: 78px; height: 112px; object-fit: cover; border-radius: 12px; background: var(--tint); }
+.promohead > div { min-width: 0; display: grid; gap: 5px; justify-items: start; }
+.promohead b { overflow-wrap: anywhere; }
+.promohead .pill { justify-self: start; }
+.promo small { color: var(--soft); }
+.adface { width: 78px; height: 88px; clip-path: var(--hex); background: var(--ad); color: #fff; display: grid; place-items: center; font: 600 30px Fredoka, sans-serif; }
+.facts { grid-template-columns: 1fr 1fr; gap: 10px; }
+.facts > div { background: var(--bg); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.facts dt { font-size: 13px; }
+.facts dd { text-align: left; font: 600 19px/1.3 Fredoka, PlexAr, sans-serif; }
+.facts small { display: block; font: 400 12px/1.4 Plex, sans-serif; }
+.promo > .pill { align-self: start; }
+.promo > button { margin-top: auto; }
+#aform details, .results { display: grid; gap: 12px; }
+#aform details > * + * { margin-top: 12px; }
+#aform summary { cursor: pointer; font-weight: 600; }
+#aform .two { align-items: end; }
+#aform label:not(.tick) input, #aform label select { width: 100%; min-width: 0; }
+
 /* posting plan */
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 14px; }
 .tabs button { white-space: nowrap; }
